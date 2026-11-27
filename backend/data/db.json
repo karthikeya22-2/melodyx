@@ -42,5 +42,8 @@
   ],
   "likes": [],
   "playlists": [],
-  "history": []
+  "history": [],
+  "skips": [],
+  "searches": [],
+  "queues": {}
 }

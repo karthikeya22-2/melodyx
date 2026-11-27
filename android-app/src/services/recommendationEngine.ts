@@ -1,211 +1,325 @@
-import { Track, Playlist } from '../types';
+import { Track, Playlist, Album } from '../types';
+import { useAuthStore } from '../store/useAuthStore';
 
-const STORAGE_KEYS = {
+function getScopedPrefix(): string {
+  try {
+    const userId = useAuthStore.getState().user?.id;
+    if (userId) return `melodyx_u_${userId}_`;
+  } catch (e) { }
+  return 'melodyx_guest_';
+}
+
+function getStorageKey(base: string): string {
+  return `${getScopedPrefix()}${base}`;
+}
+
+// Legacy global keys (used only if user has no scoped data yet)
+const LEGACY_KEYS = {
   HISTORY: 'melodyx_listening_history',
   PLAY_COUNTS: 'melodyx_play_counts',
   SEARCH_HISTORY: 'melodyx_search_history',
   LIKED: 'melodyx_liked_ids',
-  SETTINGS: 'melodyx_user_settings',
-  RECENT_SEARCH_TRACKS: 'melodyx_recent_search_tracks',
   CUSTOM_PLAYLISTS: 'melodyx_custom_playlists'
 };
 
-// Legacy keys for backward compatibility
-const LEGACY_KEYS = {
-  HISTORY: 'soundwave_listening_history',
-  PLAY_COUNTS: 'soundwave_play_counts',
-  SEARCH_HISTORY: 'soundwave_search_history',
-  LIKED: 'soundwave_liked_ids',
-  CUSTOM_PLAYLISTS: 'soundwave_custom_playlists'
-};
+export interface PlayCountEntry {
+  count: number;
+  track: Track;
+  lastPlayed: number;
+  totalSecondsListened: number;
+  avgCompletionRate: number;
+}
 
 export interface PlayCountMap {
-  [trackId: string]: {
-    count: number;
-    track: Track;
-    lastPlayed: number;
-  };
+  [trackId: string]: PlayCountEntry;
+}
+
+export interface SkipEntry {
+  trackId: string;
+  title: string;
+  artist: string;
+  album: string;
+  language?: string;
+  count: number;
+  lastSkipped: number;
+}
+
+export interface SkipMap {
+  [trackId: string]: SkipEntry;
 }
 
 export interface RecommendationResult {
+  hasEnoughHistory: boolean;
   recentlyPlayed: Track[];
+  likedSongs: Track[];
+  recentlyPlayedAlbums: Album[];
   madeForYou: Track[];
+  recommendedForYou: Track[];
   becauseYouListenedTo: {
     seedTrack: Track;
     tracks: Track[];
   } | null;
-  similarArtists: {
+  becauseYouLikeArtist: {
     seedArtist: string;
     tracks: Track[];
   } | null;
   discoverMore: Track[];
+  recommendedAlbums: Album[];
   favorites: Track[];
+  topLanguages: string[];
+  topArtists: string[];
+}
+
+function splitArtists(artistStr: string): string[] {
+  return String(artistStr || '')
+    .split(/,|&|\bfeat\.?\b|\bft\.?\b/i)
+    .map(s => s.trim())
+    .filter(s => s.length > 1 && s.toLowerCase() !== 'various artists' && s.toLowerCase() !== 'artist');
+}
+
+function safeReadJson<T>(scopedBase: string, legacyKey: string | null, fallback: T): T {
+  try {
+    const scopedKey = getStorageKey(scopedBase);
+    const raw = localStorage.getItem(scopedKey) || (legacyKey ? localStorage.getItem(legacyKey) : null);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function safeWriteJson(scopedBase: string, value: any): void {
+  try {
+    localStorage.setItem(getStorageKey(scopedBase), JSON.stringify(value));
+  } catch (e) { }
 }
 
 export const recommendationEngine = {
-  /**
-   * Record a song play event
-   */
-  recordPlay(track: Track): void {
+  recordPlay(track: Track, completionRate: number = 1.0, durationListened: number = 0): void {
     if (!track || !track.id) return;
     try {
-      // 1. Update recently played list (max 30, deduplicated, most recent first)
-      const rawHistory = localStorage.getItem(STORAGE_KEYS.HISTORY) || localStorage.getItem(LEGACY_KEYS.HISTORY);
-      let history: Track[] = rawHistory ? JSON.parse(rawHistory) : [];
-      history = [track, ...history.filter(t => t.id !== track.id)].slice(0, 30);
-      localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(history));
+      const history = safeReadJson<Track[]>('history', LEGACY_KEYS.HISTORY, []);
+      const updatedHistory = [track, ...history.filter(t => t.id !== track.id)].slice(0, 50);
+      safeWriteJson('history', updatedHistory);
 
-      // 2. Update play counts
-      const rawCounts = localStorage.getItem(STORAGE_KEYS.PLAY_COUNTS) || localStorage.getItem(LEGACY_KEYS.PLAY_COUNTS);
-      const counts: PlayCountMap = rawCounts ? JSON.parse(rawCounts) : {};
-      const current = counts[track.id] || { count: 0, track, lastPlayed: Date.now() };
-      counts[track.id] = {
-        count: current.count + 1,
+      const counts = safeReadJson<PlayCountMap>('play_counts', LEGACY_KEYS.PLAY_COUNTS, {});
+      const prev = counts[track.id] || {
+        count: 0,
         track,
-        lastPlayed: Date.now()
+        lastPlayed: Date.now(),
+        totalSecondsListened: 0,
+        avgCompletionRate: 1.0
       };
-      localStorage.setItem(STORAGE_KEYS.PLAY_COUNTS, JSON.stringify(counts));
+      const newCount = prev.count + 1;
+      const newCompletion =
+        (prev.avgCompletionRate * prev.count + Math.max(0, Math.min(1, completionRate))) / newCount;
+
+      counts[track.id] = {
+        count: newCount,
+        track,
+        lastPlayed: Date.now(),
+        totalSecondsListened: prev.totalSecondsListened + Math.max(0, durationListened),
+        avgCompletionRate: newCompletion
+      };
+      safeWriteJson('play_counts', counts);
     } catch (e) {
-      console.warn('Failed to record play event to localStorage:', e);
+      console.warn('Failed to record play event:', e);
     }
   },
 
-  /**
-   * Get recently played tracks
-   */
+  recordListeningProgress(track: Track, durationListened: number, totalDuration: number): void {
+    if (!track || !track.id || totalDuration <= 0) return;
+    try {
+      const counts = safeReadJson<PlayCountMap>('play_counts', LEGACY_KEYS.PLAY_COUNTS, {});
+      const prev = counts[track.id];
+      if (!prev) return;
+      const rate = Math.max(0, Math.min(1, durationListened / totalDuration));
+      counts[track.id] = {
+        ...prev,
+        track,
+        totalSecondsListened: Math.max(prev.totalSecondsListened, durationListened),
+        avgCompletionRate: rate
+      };
+      safeWriteJson('play_counts', counts);
+    } catch (e) { }
+  },
+
+  recordSkip(track: Track, progressSec: number = 0, durationSec: number = 0): void {
+    if (!track || !track.id) return;
+    // Only treat as an active negative skip if user skipped before 40% & < 50s
+    const rate = durationSec > 0 ? progressSec / durationSec : 0;
+    if (progressSec > 50 || rate > 0.4) return;
+
+    try {
+      const skips = safeReadJson<SkipMap>('skips', null, {});
+      const prev = skips[track.id] || {
+        trackId: track.id,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        language: track.language,
+        count: 0,
+        lastSkipped: Date.now()
+      };
+      skips[track.id] = {
+        ...prev,
+        count: prev.count + 1,
+        lastSkipped: Date.now()
+      };
+      safeWriteJson('skips', skips);
+    } catch (e) { }
+  },
+
+  getSkipCounts(): SkipMap {
+    return safeReadJson<SkipMap>('skips', null, {});
+  },
+
   getRecentlyPlayed(fallbackCatalog: Track[] = []): Track[] {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEYS.HISTORY) || localStorage.getItem(LEGACY_KEYS.HISTORY);
-      if (raw) {
-        const history: Track[] = JSON.parse(raw);
-        if (Array.isArray(history) && history.length > 0) {
-          // Reconcile with latest catalog data if available for fresh artwork / stream URLs
-          return history.map(h => fallbackCatalog.find(c => c.id === h.id) || h);
-        }
-      }
-    } catch (e) {
-      console.warn('Failed reading history from localStorage:', e);
-    }
-    return [];
+    const history = safeReadJson<Track[]>('history', LEGACY_KEYS.HISTORY, []);
+    if (!Array.isArray(history)) return [];
+    return history.map(h => fallbackCatalog.find(c => c.id === h.id) || h);
   },
 
-  /**
-   * Save tracks from the latest search results so they can be seamlessly queued on completion
-   */
-  saveSearchResults(tracks: Track[]): void {
-    if (!Array.isArray(tracks) || tracks.length === 0) return;
-    try {
+  saveSearchResults(tracks: Track[], albums: Album[] = []): void {
+    if (Array.isArray(tracks) && tracks.length > 0) {
       const existing = this.getRecentSearchTracks();
       const existingIds = new Set(existing.map(t => t.id));
-      const newItems = tracks.filter(t => !existingIds.has(t.id));
-      const combined = [...newItems, ...existing].slice(0, 25);
-      localStorage.setItem(STORAGE_KEYS.RECENT_SEARCH_TRACKS, JSON.stringify(combined));
-    } catch (e) {
-      console.warn('Failed saving recent search tracks:', e);
+      const newItems = tracks.filter(t => t && t.id && !existingIds.has(t.id));
+      safeWriteJson('recent_search_tracks', [...newItems, ...existing].slice(0, 35));
+    }
+    if (Array.isArray(albums) && albums.length > 0) {
+      const existingAlb = this.getRecentSearchAlbums();
+      const existingAlbIds = new Set(existingAlb.map(a => a.id));
+      const newAlb = albums.filter(a => a && a.id && !existingAlbIds.has(a.id));
+      safeWriteJson('recent_search_albums', [...newAlb, ...existingAlb].slice(0, 20));
     }
   },
 
-  /**
-   * Retrieve tracks from recent searches
-   */
   getRecentSearchTracks(): Track[] {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEYS.RECENT_SEARCH_TRACKS);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
-    }
+    return safeReadJson<Track[]>('recent_search_tracks', null, []);
   },
 
-  /**
-   * Record a search query text
-   */
+  getRecentSearchAlbums(): Album[] {
+    return safeReadJson<Album[]>('recent_search_albums', null, []);
+  },
+
   recordSearch(query: string): void {
     const clean = query.trim();
     if (!clean || clean.length < 2) return;
-    try {
-      const history = this.getSearchHistory();
-      const updated = [clean, ...history.filter(q => q.toLowerCase() !== clean.toLowerCase())].slice(0, 10);
-      localStorage.setItem(STORAGE_KEYS.SEARCH_HISTORY, JSON.stringify(updated));
-    } catch (e) {
-      console.warn('Failed to record search query:', e);
-    }
+    const history = this.getSearchHistory();
+    const updated = [clean, ...history.filter(q => q.toLowerCase() !== clean.toLowerCase())].slice(0, 12);
+    safeWriteJson('search_history', updated);
   },
 
-  /**
-   * Get search query text history
-   */
   getSearchHistory(): string[] {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEYS.SEARCH_HISTORY) || localStorage.getItem(LEGACY_KEYS.SEARCH_HISTORY);
-      return raw ? JSON.parse(raw) : [];
-    } catch (e) {
-      return [];
-    }
+    return safeReadJson<string[]>('search_history', LEGACY_KEYS.SEARCH_HISTORY, []);
   },
 
-  /**
-   * Remove a single search history item
-   */
   removeSearchItem(query: string): string[] {
-    try {
-      const history = this.getSearchHistory();
-      const updated = history.filter(q => q.toLowerCase() !== query.toLowerCase());
-      localStorage.setItem(STORAGE_KEYS.SEARCH_HISTORY, JSON.stringify(updated));
-      return updated;
-    } catch (e) {
-      return [];
-    }
+    const history = this.getSearchHistory();
+    const updated = history.filter(q => q.toLowerCase() !== query.toLowerCase());
+    safeWriteJson('search_history', updated);
+    return updated;
   },
 
-  /**
-   * Clear all search history
-   */
   clearSearchHistory(): void {
     try {
-      localStorage.removeItem(STORAGE_KEYS.SEARCH_HISTORY);
-      localStorage.removeItem(LEGACY_KEYS.SEARCH_HISTORY);
-      localStorage.removeItem(STORAGE_KEYS.RECENT_SEARCH_TRACKS);
+      localStorage.removeItem(getStorageKey('search_history'));
+      localStorage.removeItem(getStorageKey('recent_search_tracks'));
+      localStorage.removeItem(getStorageKey('recent_search_albums'));
     } catch (e) { }
   },
 
-  /**
-   * Clear listening history and play counts
-   */
   clearListeningHistory(): void {
     try {
-      localStorage.removeItem(STORAGE_KEYS.HISTORY);
-      localStorage.removeItem(LEGACY_KEYS.HISTORY);
-      localStorage.removeItem(STORAGE_KEYS.PLAY_COUNTS);
-      localStorage.removeItem(LEGACY_KEYS.PLAY_COUNTS);
+      localStorage.removeItem(getStorageKey('history'));
+      localStorage.removeItem(getStorageKey('play_counts'));
+      localStorage.removeItem(getStorageKey('skips'));
     } catch (e) { }
   },
 
   /**
-   * Get trending and recommended search queries
+   * Compute dynamic affinities from user history, likes, playlists, skips, and searches.
+   * No fixed or hardcoded song/artist preferences.
    */
-  getTrendingSearches(): string[] {
-    return [
-      'Naatu Naatu',
-      'Kesariya',
-      'Chuttamalle',
-      'Starboy',
-      'Believer',
-      'Anirudh Ravichander',
-      'Arijit Singh',
-      'The Weeknd',
-      'Guntur Kaaram',
-      'Tollywood Mass'
-    ];
+  computeAffinities(allKnownTracks: Map<string, Track>, likedTrackIds: string[], playlists: Playlist[]) {
+    const recentlyPlayed = this.getRecentlyPlayed();
+    const counts = safeReadJson<PlayCountMap>('play_counts', LEGACY_KEYS.PLAY_COUNTS, {});
+    const skips = this.getSkipCounts();
+    const searchTracks = this.getRecentSearchTracks();
+
+    const languageScores: Record<string, number> = {};
+    const artistScores: Record<string, number> = {};
+    const albumScores: Record<string, number> = {};
+
+    const addWeight = (map: Record<string, number>, key: string | undefined, w: number) => {
+      if (!key) return;
+      const clean = key.trim();
+      if (!clean || clean === 'Universal' || clean === 'Single') return;
+      map[clean] = (map[clean] || 0) + w;
+    };
+
+    recentlyPlayed.forEach((t, idx) => {
+      const decay = Math.exp(-idx / 24);
+      const countEntry = counts[t.id];
+      const completion = countEntry ? Math.max(0.2, Math.min(1.4, countEntry.avgCompletionRate)) : 1.0;
+      const playBoost = countEntry ? Math.min(3, countEntry.count) : 1;
+      const weight = 3.5 * decay * completion * (0.7 + 0.3 * playBoost);
+
+      addWeight(languageScores, t.language, weight);
+      addWeight(albumScores, t.album, weight * 0.8);
+      splitArtists(t.artist).forEach(a => addWeight(artistScores, a, weight));
+    });
+
+    likedTrackIds.forEach((id, idx) => {
+      const t = allKnownTracks.get(id);
+      if (t) {
+        const w = 7.5 * Math.exp(-idx / 35);
+        addWeight(languageScores, t.language, w);
+        addWeight(albumScores, t.album, w * 0.7);
+        splitArtists(t.artist).forEach(a => addWeight(artistScores, a, w));
+      }
+    });
+
+    playlists.forEach(pl => {
+      (pl.tracks || []).forEach(t => {
+        addWeight(languageScores, t.language, 3.5);
+        addWeight(albumScores, t.album, 2.5);
+        splitArtists(t.artist).forEach(a => addWeight(artistScores, a, 3.5));
+      });
+    });
+
+    searchTracks.forEach((t, idx) => {
+      const w = 2.0 * Math.exp(-idx / 15);
+      addWeight(languageScores, t.language, w);
+      addWeight(albumScores, t.album, w * 1.1);
+      splitArtists(t.artist).forEach(a => addWeight(artistScores, a, w));
+    });
+
+    (Object.values(skips) as SkipEntry[]).forEach(sk => {
+      const penalty = Math.min(6, sk.count * 2.2);
+      addWeight(languageScores, sk.language, -penalty * 0.3);
+      splitArtists(sk.artist).forEach(a => addWeight(artistScores, a, -penalty));
+    });
+
+    const sortKeys = (m: Record<string, number>) =>
+      Object.entries(m)
+        .filter(([, v]) => v > 0)
+        .sort((a, b) => b[1] - a[1])
+        .map(([k]) => k);
+
+    return {
+      languageScores,
+      artistScores,
+      albumScores,
+      counts,
+      skips,
+      topLanguages: sortKeys(languageScores),
+      topArtists: sortKeys(artistScores),
+      topAlbums: sortKeys(albumScores)
+    };
   },
 
-  /**
-   * Smart Autoplay Continuation Engine:
-   * When a searched song finishes, this automatically returns next tracks from:
-   * 1. Recent search result songs
-   * 2. User's playlist songs & liked favorites
-   * 3. Related catalog tracks matching artist/genre
-   */
   getNextAutoplayTracks(
     currentTrack: Track | null,
     currentQueue: Track[] = [],
@@ -214,214 +328,275 @@ export const recommendationEngine = {
     const queueIds = new Set(currentQueue.map(t => t.id));
     if (currentTrack) queueIds.add(currentTrack.id);
 
+    const skips = this.getSkipCounts();
     const candidates: Track[] = [];
 
-    // 1. Next songs from recent searches
-    const searchTracks = this.getRecentSearchTracks();
-    for (const t of searchTracks) {
-      if (!queueIds.has(t.id)) {
-        candidates.push(t);
-        queueIds.add(t.id);
-        if (candidates.length >= 3) break;
-      }
-    }
+    const tryAdd = (t: Track) => {
+      if (!t || !t.id || queueIds.has(t.id)) return false;
+      if ((skips[t.id]?.count || 0) >= 2) return false; // Skip suppressed tracks
+      candidates.push(t);
+      queueIds.add(t.id);
+      return true;
+    };
 
-    // 2. Next songs from user's custom playlists and favorites
-    try {
-      const rawPlaylists = localStorage.getItem(STORAGE_KEYS.CUSTOM_PLAYLISTS) || localStorage.getItem(LEGACY_KEYS.CUSTOM_PLAYLISTS);
-      const playlists: Playlist[] = rawPlaylists ? JSON.parse(rawPlaylists) : [];
-      for (const pl of playlists) {
-        if (Array.isArray(pl.tracks)) {
-          for (const t of pl.tracks) {
-            if (!queueIds.has(t.id)) {
-              candidates.push(t);
-              queueIds.add(t.id);
-              if (candidates.length >= 6) break;
-            }
-          }
-        }
-        if (candidates.length >= 6) break;
-      }
-    } catch (e) { }
+    // 1. Matching artist/album/language tracks from search cache or catalog
+    const pool = [...this.getRecentSearchTracks(), ...fallbackCatalog];
+    if (currentTrack) {
+      const curArtists = splitArtists(currentTrack.artist).map(a => a.toLowerCase());
+      const curLang = (currentTrack.language || '').toLowerCase();
+      const scored = pool
+        .filter(t => !queueIds.has(t.id) && (skips[t.id]?.count || 0) < 2)
+        .map(t => {
+          let s = 0;
+          if (curArtists.some(a => t.artist.toLowerCase().includes(a))) s += 50;
+          if (currentTrack.album && t.album === currentTrack.album) s += 35;
+          if (curLang && t.language?.toLowerCase() === curLang) s += 20;
+          return { t, s };
+        })
+        .sort((a, b) => b.s - a.s);
 
-    // 3. Songs from user's history and play count favorites
-    const history = this.getRecentlyPlayed(fallbackCatalog);
-    for (const t of history) {
-      if (!queueIds.has(t.id)) {
-        candidates.push(t);
-        queueIds.add(t.id);
+      for (const item of scored) {
+        tryAdd(item.t);
         if (candidates.length >= 8) break;
       }
     }
 
-    // 4. If current track has a specific artist or language, find matching songs in catalog
-    if (currentTrack && fallbackCatalog.length > 0) {
-      const curArtist = (currentTrack.artist || '').toLowerCase().split(/[,&]/)[0].trim();
-      const curLang = (currentTrack.language || '').toLowerCase();
-
-      const matchedCatalog = fallbackCatalog.filter(
-        t => !queueIds.has(t.id) && (
-          (curArtist && t.artist.toLowerCase().includes(curArtist)) ||
-          (curLang && t.language && t.language.toLowerCase() === curLang)
-        )
-      );
-
-      for (const t of matchedCatalog) {
-        candidates.push(t);
-        queueIds.add(t.id);
+    // 2. Supplement with liked songs / playlists / history / live catalog
+    try {
+      const playlists = safeReadJson<Playlist[]>('custom_playlists', LEGACY_KEYS.CUSTOM_PLAYLISTS, []);
+      for (const pl of playlists) {
+        for (const t of pl.tracks || []) {
+          tryAdd(t);
+          if (candidates.length >= 10) break;
+        }
         if (candidates.length >= 10) break;
       }
-    }
+    } catch (e) { }
 
-    // 5. Fallback remaining catalog songs
-    if (candidates.length < 5 && fallbackCatalog.length > 0) {
-      for (const t of fallbackCatalog) {
-        if (!queueIds.has(t.id)) {
-          candidates.push(t);
-          queueIds.add(t.id);
-          if (candidates.length >= 8) break;
-        }
-      }
+    for (const t of [...this.getRecentlyPlayed(fallbackCatalog), ...pool]) {
+      tryAdd(t);
+      if (candidates.length >= 10) break;
     }
 
     return candidates;
   },
 
-  /**
-   * Compute Spotify-like recommendations based purely on user history, searches & liked tracks
-   */
-  getRecommendations(catalogTracks: Track[], likedTrackIds: string[] = []): RecommendationResult {
+  getRecommendations(
+    catalogTracks: Track[],
+    likedTrackIds: string[] = [],
+    catalogAlbums: Album[] = [],
+    playlists: Playlist[] = []
+  ): RecommendationResult {
     const recentlyPlayed = this.getRecentlyPlayed(catalogTracks);
     const recentSearchTracks = this.getRecentSearchTracks();
+    const recentSearchAlbums = this.getRecentSearchAlbums();
+    const counts = safeReadJson<PlayCountMap>('play_counts', LEGACY_KEYS.PLAY_COUNTS, {});
 
-    let playCounts: PlayCountMap = {};
+    let localLikedTracks: Track[] = [];
     try {
-      const raw = localStorage.getItem(STORAGE_KEYS.PLAY_COUNTS) || localStorage.getItem(LEGACY_KEYS.PLAY_COUNTS);
-      if (raw) playCounts = JSON.parse(raw);
+      const raw = localStorage.getItem('melodyx_liked_tracks') || localStorage.getItem('soundwave_liked_tracks');
+      if (raw) localLikedTracks = JSON.parse(raw);
     } catch (e) { }
 
-    // Aggregate pool of all known tracks
     const allKnownTracks = new Map<string, Track>();
-    catalogTracks.forEach(t => allKnownTracks.set(t.id, t));
-    recentlyPlayed.forEach(t => allKnownTracks.set(t.id, t));
-    recentSearchTracks.forEach(t => allKnownTracks.set(t.id, t));
-    Object.values(playCounts).forEach(e => {
-      if (e.track) allKnownTracks.set(e.track.id, e.track);
-    });
+    catalogTracks.forEach(t => t && t.id && allKnownTracks.set(t.id, t));
+    recentlyPlayed.forEach(t => t && t.id && allKnownTracks.set(t.id, t));
+    recentSearchTracks.forEach(t => t && t.id && allKnownTracks.set(t.id, t));
+    localLikedTracks.forEach(t => t && t.id && allKnownTracks.set(t.id, t));
+    Object.values(counts).forEach(e => e.track && allKnownTracks.set(e.track.id, e.track));
+    playlists.forEach(pl => (pl.tracks || []).forEach(t => t && t.id && allKnownTracks.set(t.id, t)));
 
-    // Favorites: Include liked songs (even from search) + songs played 2+ times
-    const favoritesMap = new Map<string, Track>();
-    likedTrackIds.forEach(id => {
+    const likedSongs: Track[] = [];
+    const seenLiked = new Set<string>();
+    for (const id of likedTrackIds) {
       const t = allKnownTracks.get(id);
-      if (t) favoritesMap.set(t.id, t);
-    });
+      if (t && !seenLiked.has(t.id)) {
+        seenLiked.add(t.id);
+        likedSongs.push(t);
+      }
+    }
 
-    Object.values(playCounts).forEach(entry => {
+    const favoritesMap = new Map<string, Track>();
+    likedSongs.forEach(t => favoritesMap.set(t.id, t));
+    Object.values(counts).forEach(entry => {
       if (entry.count >= 2 && entry.track) {
         favoritesMap.set(entry.track.id, entry.track);
       }
     });
 
-    const favorites = Array.from(favoritesMap.values());
+    const affinities = this.computeAffinities(allKnownTracks, likedTrackIds, playlists);
+    const hasEnoughHistory =
+      recentlyPlayed.length >= 2 ||
+      likedSongs.length >= 1 ||
+      recentSearchTracks.length >= 2 ||
+      playlists.some(p => (p.tracks?.length || 0) >= 2);
 
-    // Compute artist affinity for recommendations
-    const artistAffinity: { [artist: string]: number } = {};
-    recentlyPlayed.forEach((t, index) => {
-      const weight = Math.max(1, 10 - index);
-      const artist = t.artist.split(/[,&]/)[0].trim();
-      artistAffinity[artist] = (artistAffinity[artist] || 0) + weight;
-    });
+    // Derive Recently Played Albums dynamically from recently played tracks
+    const recentAlbumsMap = new Map<string, Album>();
+    for (const t of recentlyPlayed) {
+      if (t.album && t.album !== 'Single') {
+        const key = t.albumId || t.album.toLowerCase();
+        if (!recentAlbumsMap.has(key)) {
+          recentAlbumsMap.set(key, {
+            id: t.albumId || `alb-name-${encodeURIComponent(t.album)}`,
+            title: t.album,
+            artist: splitArtists(t.artist)[0] || t.artist,
+            artwork: t.artwork || '/logo.png',
+            releaseYear: t.releaseYear,
+            language: t.language
+          });
+        }
+      }
+    }
 
-    likedTrackIds.forEach(id => {
-      const track = allKnownTracks.get(id);
-      if (track) {
-        const artist = track.artist.split(/[,&]/)[0].trim();
-        artistAffinity[artist] = (artistAffinity[artist] || 0) + 15;
+    const poolTracks = Array.from(allKnownTracks.values());
+    const poolAlbumsMap = new Map<string, Album>();
+    [...catalogAlbums, ...recentSearchAlbums, ...Array.from(recentAlbumsMap.values())].forEach(alb => {
+      if (alb && alb.id && !poolAlbumsMap.has(alb.id)) {
+        poolAlbumsMap.set(alb.id, alb);
       }
     });
 
-    const sortedArtists = Object.keys(artistAffinity).sort(
-      (a, b) => artistAffinity[b] - artistAffinity[a]
-    );
-    const topArtist = sortedArtists[0] || null;
-
-    const playedTrackIds = new Set(recentlyPlayed.map(t => t.id));
-    let madeForYou: Track[] = [];
-
-    if (sortedArtists.length > 0) {
-      madeForYou = catalogTracks.filter(t => {
-        const primary = t.artist.split(/[,&]/)[0].trim();
-        return sortedArtists.includes(primary);
-      });
+    if (!hasEnoughHistory) {
+      // Insufficient user history: return genuine live popular/trending music without fake personalization
+      return {
+        hasEnoughHistory: false,
+        recentlyPlayed,
+        likedSongs,
+        recentlyPlayedAlbums: Array.from(recentAlbumsMap.values()).slice(0, 8),
+        madeForYou: catalogTracks.slice(0, 10),
+        recommendedForYou: catalogTracks.slice(4, 14),
+        becauseYouListenedTo: null,
+        becauseYouLikeArtist: null,
+        discoverMore: catalogTracks.slice(8, 18),
+        recommendedAlbums: Array.from(poolAlbumsMap.values()).slice(0, 10),
+        favorites: Array.from(favoritesMap.values()).slice(0, 12),
+        topLanguages: [],
+        topArtists: []
+      };
     }
 
-    if (madeForYou.length < 6) {
-      catalogTracks.forEach(t => {
-        if (!madeForYou.some(m => m.id === t.id)) {
-          madeForYou.push(t);
-        }
-      });
-    }
-    madeForYou = madeForYou.slice(0, 8);
+    const scoreCandidate = (t: Track, preferDiscovery: boolean): number => {
+      const skipCount = affinities.skips[t.id]?.count || 0;
+      const playCount = counts[t.id]?.count || 0;
+      const isLiked = seenLiked.has(t.id);
+      if (skipCount >= 2 && !isLiked) return -500;
 
+      let score = 0;
+      if (t.language && affinities.languageScores[t.language]) {
+        score += Math.min(40, affinities.languageScores[t.language] * 1.4);
+      }
+      splitArtists(t.artist).forEach(a => {
+        if (affinities.artistScores[a]) score += Math.min(50, affinities.artistScores[a] * 2.0);
+      });
+      if (t.album && affinities.albumScores[t.album]) {
+        score += Math.min(35, affinities.albumScores[t.album] * 1.5);
+      }
+      if (preferDiscovery) {
+        if (playCount === 0) score += 28;
+        else if (playCount >= 2) score -= 22;
+      } else {
+        if (isLiked) score += 18;
+        if (playCount >= 4) score -= 12; // Keep rotation fresh
+      }
+      if (skipCount === 1) score -= 25;
+      return score;
+    };
+
+    const madeForYou = poolTracks
+      .map(t => ({ t, s: scoreCandidate(t, false) }))
+      .filter(x => x.s > -100)
+      .sort((a, b) => b.s - a.s)
+      .map(x => x.t)
+      .slice(0, 12);
+
+    const recommendedForYou = poolTracks
+      .filter(t => !madeForYou.slice(0, 4).some(m => m.id === t.id))
+      .map(t => ({ t, s: scoreCandidate(t, true) }))
+      .filter(x => x.s > -100)
+      .sort((a, b) => b.s - a.s)
+      .map(x => x.t)
+      .slice(0, 12);
+
+    // "Because you listened to [Song]"
     let becauseYouListenedTo: { seedTrack: Track; tracks: Track[] } | null = null;
-    const seedTrack = recentlyPlayed[0] || catalogTracks[0];
+    const seedTrack = recentlyPlayed[0] || likedSongs[0];
     if (seedTrack) {
-      const seedArtist = seedTrack.artist.split(/[,&]/)[0].trim().toLowerCase();
-      const related = catalogTracks.filter(
-        t =>
-          t.id !== seedTrack.id &&
-          (t.artist.toLowerCase().includes(seedArtist) ||
-           t.album?.toLowerCase() === seedTrack.album?.toLowerCase())
-      );
-      const supplemented = [...related];
-      catalogTracks.forEach(t => {
-        if (t.id !== seedTrack.id && !supplemented.some(s => s.id === t.id)) {
-          supplemented.push(t);
-        }
-      });
-      becauseYouListenedTo = {
-        seedTrack,
-        tracks: supplemented.slice(0, 6)
-      };
+      const seedArtists = splitArtists(seedTrack.artist).map(a => a.toLowerCase());
+      const seedLang = (seedTrack.language || '').toLowerCase();
+      const related = poolTracks
+        .filter(t => t.id !== seedTrack.id && (affinities.skips[t.id]?.count || 0) < 2)
+        .map(t => {
+          let s = scoreCandidate(t, true);
+          if (seedArtists.some(a => t.artist.toLowerCase().includes(a))) s += 45;
+          if (seedTrack.album && t.album === seedTrack.album) s += 35;
+          if (seedLang && t.language?.toLowerCase() === seedLang) s += 20;
+          return { t, s };
+        })
+        .sort((a, b) => b.s - a.s)
+        .map(x => x.t)
+        .slice(0, 10);
+      if (related.length > 0) {
+        becauseYouListenedTo = { seedTrack, tracks: related };
+      }
     }
 
-    let similarArtists: { seedArtist: string; tracks: Track[] } | null = null;
+    // "Because you like [Artist]" (BUGFIXED: includes songs BY or FEATURING topArtist!)
+    let becauseYouLikeArtist: { seedArtist: string; tracks: Track[] } | null = null;
+    const topArtist = affinities.topArtists[0];
     if (topArtist) {
-      const artistTracks = catalogTracks.filter(
-        t => !t.artist.toLowerCase().includes(topArtist.toLowerCase())
-      );
-      similarArtists = {
-        seedArtist: topArtist,
-        tracks: artistTracks.slice(0, 6)
-      };
-    } else if (catalogTracks.length > 0) {
-      const defaultSeed = catalogTracks[0].artist.split(/[,&]/)[0].trim();
-      similarArtists = {
-        seedArtist: defaultSeed,
-        tracks: catalogTracks.slice(1, 7)
-      };
+      const topLower = topArtist.toLowerCase();
+      const artistTracks = poolTracks
+        .filter(
+          t =>
+            (t.artist.toLowerCase().includes(topLower) || (t.composer || '').toLowerCase().includes(topLower)) &&
+            (affinities.skips[t.id]?.count || 0) < 2
+        )
+        .slice(0, 10);
+      if (artistTracks.length > 0) {
+        becauseYouLikeArtist = { seedArtist: topArtist, tracks: artistTracks };
+      }
     }
 
-    const discoverMore = catalogTracks
-      .filter(t => !playedTrackIds.has(t.id) && !likedTrackIds.includes(t.id))
-      .slice(0, 8);
+    const playedIds = new Set(recentlyPlayed.map(t => t.id));
+    const discoverMore = poolTracks
+      .filter(t => !playedIds.has(t.id) && !seenLiked.has(t.id) && (affinities.skips[t.id]?.count || 0) < 1)
+      .map(t => ({ t, s: scoreCandidate(t, true) }))
+      .sort((a, b) => b.s - a.s)
+      .map(x => x.t)
+      .slice(0, 12);
 
-    if (discoverMore.length < 5) {
-      catalogTracks.forEach(t => {
-        if (!discoverMore.some(d => d.id === t.id)) {
-          discoverMore.push(t);
+    const recommendedAlbums = Array.from(poolAlbumsMap.values())
+      .map(alb => {
+        let s = 0;
+        if (alb.language && affinities.languageScores[alb.language]) {
+          s += affinities.languageScores[alb.language] * 1.4;
         }
-      });
-    }
+        splitArtists(alb.artist).forEach(a => {
+          if (affinities.artistScores[a]) s += affinities.artistScores[a] * 2.0;
+        });
+        if (affinities.albumScores[alb.title]) s += affinities.albumScores[alb.title];
+        if (recentSearchAlbums.some(ra => ra.id === alb.id)) s += 30;
+        return { alb, s };
+      })
+      .sort((a, b) => b.s - a.s)
+      .map(x => x.alb)
+      .slice(0, 12);
 
     return {
-      recentlyPlayed: recentlyPlayed.slice(0, 10),
+      hasEnoughHistory: true,
+      recentlyPlayed: recentlyPlayed.slice(0, 15),
+      likedSongs: likedSongs.slice(0, 15),
+      recentlyPlayedAlbums: Array.from(recentAlbumsMap.values()).slice(0, 10),
       madeForYou,
+      recommendedForYou,
       becauseYouListenedTo,
-      similarArtists,
-      discoverMore: discoverMore.slice(0, 8),
-      favorites: favorites.slice(0, 10)
+      becauseYouLikeArtist,
+      discoverMore,
+      recommendedAlbums,
+      favorites: Array.from(favoritesMap.values()).slice(0, 12),
+      topLanguages: affinities.topLanguages.slice(0, 3),
+      topArtists: affinities.topArtists.slice(0, 5)
     };
   }
 };

@@ -20,7 +20,7 @@ app.use(
   cors({
     origin: '*',
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'Range']
+    allowedHeaders: ['Content-Type', 'Authorization', 'Range', 'X-User-Id', 'X-User-Email']
   })
 );
 
@@ -93,22 +93,22 @@ const apkDir = path.join(__dirname, '../apk');
 if (!fs.existsSync(apkDir)) fs.mkdirSync(apkDir, { recursive: true });
 
 function sendApkDownload(res) {
-  const v220Apk = path.join(apkDir, 'Melodyx-v2.2.0.apk');
+  const v230Apk = path.join(apkDir, 'Melodyx-v2.3.0.apk');
   const customApk = path.join(apkDir, 'Melodyx.apk');
   const gradleDebugApk = path.join(__dirname, '../../android-app/android/app/build/outputs/apk/debug/app-debug.apk');
   const gradleReleaseApk = path.join(__dirname, '../../android-app/android/app/build/outputs/apk/release/app-release.apk');
   const gradleUnsignedApk = path.join(__dirname, '../../android-app/android/app/build/outputs/apk/release/app-release-unsigned.apk');
 
-  if (fs.existsSync(v220Apk)) {
-    return res.download(v220Apk, 'Melodyx-v2.2.0.apk');
+  if (fs.existsSync(v230Apk)) {
+    return res.download(v230Apk, 'Melodyx-v2.3.0.apk');
   } else if (fs.existsSync(customApk)) {
-    return res.download(customApk, 'Melodyx-v2.2.0.apk');
+    return res.download(customApk, 'Melodyx-v2.3.0.apk');
   } else if (fs.existsSync(gradleDebugApk)) {
-    return res.download(gradleDebugApk, 'Melodyx-v2.2.0.apk');
+    return res.download(gradleDebugApk, 'Melodyx-v2.3.0.apk');
   } else if (fs.existsSync(gradleReleaseApk)) {
-    return res.download(gradleReleaseApk, 'Melodyx-v2.2.0.apk');
+    return res.download(gradleReleaseApk, 'Melodyx-v2.3.0.apk');
   } else if (fs.existsSync(gradleUnsignedApk)) {
-    return res.download(gradleUnsignedApk, 'Melodyx-v2.2.0.apk');
+    return res.download(gradleUnsignedApk, 'Melodyx-v2.3.0.apk');
   } else {
     return res.status(404).send(`
       <!DOCTYPE html>
@@ -120,7 +120,7 @@ function sendApkDownload(res) {
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0A0A0C; color: #fff; text-align: center; padding: 40px 20px;">
           <h2 style="color: #E2E8F0;">Melodyx APK Not Found Yet</h2>
           <p style="color: #94A3B8; max-width: 480px; margin: 0 auto; line-height: 1.6;">
-            Build the APK in Android Studio or place <code>Melodyx-v2.1.0.apk</code> into the <code>backend/apk/</code> directory.
+            Build the APK in Android Studio or place <code>Melodyx-v2.3.0.apk</code> into the <code>backend/apk/</code> directory.
           </p>
         </body>
       </html>
@@ -229,22 +229,22 @@ app.get('/', (req, res) => {
     <div class="logo-badge">🎵</div>
     <h1>Melody X</h1>
     <p class="tagline">Premium Music Streaming Experience</p>
-    <div class="badge">Version 2.2.0 • Latest Major Release</div>
+    <div class="badge">Version 2.3.0 • Latest Major Release</div>
 
     <a href="/download/apk" class="btn">
       <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
-      Download Melody X APK (v2.2.0)
+      Download Melody X APK (v2.3.0)
     </a>
 
     <div class="features">
-      <h3>What's New in v2.2.0</h3>
-      <div class="feature-item"><span>✓</span> Verified Google Sign-In & profile sync</div>
-      <div class="feature-item"><span>✓</span> Add to Playlist (select & create inline)</div>
-      <div class="feature-item"><span>✓</span> 320kbps high-fidelity audio streams</div>
-      <div class="feature-item"><span>✓</span> Song-specific album artwork & posters</div>
-      <div class="feature-item"><span>✓</span> Real-time device local time greetings</div>
-      <div class="feature-item"><span>✓</span> Resilient universal playlist import</div>
-      <div class="feature-item"><span>✓</span> Preserved foreground background playback</div>
+      <h3>What's New in v2.3.0</h3>
+      <div class="feature-item"><span>✓</span> Native Android Google Sign-In</div>
+      <div class="feature-item"><span>✓</span> Movie-identified personalized music recommendations</div>
+      <div class="feature-item"><span>✓</span> Auto-updating Trending Movie Soundtracks showcase</div>
+      <div class="feature-item"><span>✓</span> Spotify-style Music Queue &amp; left/right song swiping</div>
+      <div class="feature-item"><span>✓</span> Full Playlist management (rename, cover, reorder)</div>
+      <div class="feature-item"><span>✓</span> Dedicated Movie Soundtrack Album &amp; Artist views</div>
+      <div class="feature-item"><span>✓</span> 320kbps AAC streaming &amp; background playback</div>
     </div>
   </div>
 </body>

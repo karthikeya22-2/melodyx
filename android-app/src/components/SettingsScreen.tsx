@@ -24,8 +24,8 @@ export const SettingsScreen: React.FC = () => {
   const [normalizeVolume, setNormalizeVolume] = useState(true);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
-  const [installedVersion, setInstalledVersion] = useState('2.2.0');
-  const [installedVersionCode, setInstalledVersionCode] = useState(3);
+  const [installedVersion, setInstalledVersion] = useState('2.3.0');
+  const [installedVersionCode, setInstalledVersionCode] = useState(4);
   const [activeModalUpdate, setActiveModalUpdate] = useState<UpdateInfo | null>(null);
   const [updateStatus, setUpdateStatus] = useState<{
     checked: boolean;
@@ -92,7 +92,7 @@ export const SettingsScreen: React.FC = () => {
   const historyCount = recommendationEngine.getRecentlyPlayed().length;
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[#0A0A0C] select-none px-4 pt-4 pb-28 touch-scroll space-y-6">
+    <div className="flex-1 overflow-y-auto bg-[#0A0A0C] select-none px-4 pt-4 pb-8 touch-scroll space-y-6 animate-page-enter">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-4 left-4 right-4 z-50 bg-gradient-to-r from-white via-slate-100 to-slate-300 text-black text-xs font-bold px-4 py-3 rounded-md shadow-2xl flex items-center space-x-2 animate-bounce">

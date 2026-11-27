@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Heart, PlusCircle, Share2, Disc3, Check } from 'lucide-react';
+import { Heart, PlusCircle, Share2, Disc3, ListPlus, ListStart, ListMusic } from 'lucide-react';
 import { useMobilePlayerStore } from '../store/useMobilePlayerStore';
 import { AddToPlaylistModal } from './AddToPlaylistModal';
 
@@ -10,7 +10,11 @@ export const BottomSheetMenu: React.FC = () => {
     selectedTrackForOptions,
     likedTrackIds,
     toggleLike,
-    setCurrentTab
+    addToQueue,
+    playNext,
+    setQueueOpen,
+    setFullScreenOpen,
+    openAlbum
   } = useMobilePlayerStore();
 
   const [isAddToPlaylistOpen, setIsAddToPlaylistOpen] = useState(false);
@@ -22,7 +26,7 @@ export const BottomSheetMenu: React.FC = () => {
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2000);
+    setTimeout(() => setToastMsg(null), 1800);
   };
 
   const handleShare = async () => {
@@ -31,25 +35,23 @@ export const BottomSheetMenu: React.FC = () => {
       try {
         await navigator.share({
           title: track.title,
-          text: `Listen to "${track.title}" by ${track.artist} on Melodyx!`,
-          url: 'https://melodyxdownload.vercel.app'
+          text: `Listen to "${track.title}" by ${track.artist} on MelodyX!`,
+          url: 'https://karthikeya22-2.github.io/download-melodyx/'
         });
         closeOptionsMenu();
         return;
       } catch (e) { }
     }
-
     if (navigator.clipboard) {
       try {
-        await navigator.clipboard.writeText(`"${track.title}" by ${track.artist} - Melodyx Music: https://melodyxdownload.vercel.app`);
-        showToast('Track link copied to clipboard!');
-        setTimeout(closeOptionsMenu, 1200);
+        await navigator.clipboard.writeText(`"${track.title}" by ${track.artist} - MelodyX`);
+        showToast('Track info copied to clipboard!');
+        setTimeout(closeOptionsMenu, 1100);
         return;
       } catch (e) { }
     }
-
     showToast(`Sharing "${track.title}"`);
-    setTimeout(closeOptionsMenu, 1000);
+    setTimeout(closeOptionsMenu, 900);
   };
 
   return (
@@ -59,10 +61,9 @@ export const BottomSheetMenu: React.FC = () => {
         onClick={closeOptionsMenu}
       >
         <div
-          className="bg-[#131316] rounded-t-3xl p-5 space-y-4 max-h-[75vh] border-t border-white/10 shadow-2xl"
+          className="bg-[#131316] rounded-t-3xl p-5 space-y-3.5 max-h-[82vh] border-t border-white/10 shadow-2xl max-w-md w-full mx-auto overflow-y-auto"
           onClick={e => e.stopPropagation()}
         >
-          {/* Toast Notification */}
           {toastMsg && (
             <div className="p-2.5 rounded-xl bg-white text-black text-xs font-bold text-center shadow-lg">
               {toastMsg}
@@ -75,7 +76,7 @@ export const BottomSheetMenu: React.FC = () => {
               src={selectedTrackForOptions.artwork || '/logo.png'}
               alt={selectedTrackForOptions.title}
               className="w-12 h-12 rounded-xl object-cover shadow-md shrink-0 ring-1 ring-white/10"
-              onError={(e) => {
+              onError={e => {
                 (e.target as HTMLImageElement).src = '/logo.png';
               }}
             />
@@ -89,55 +90,89 @@ export const BottomSheetMenu: React.FC = () => {
           <div className="space-y-1 text-sm font-semibold text-white">
             <button
               onClick={() => {
-                toggleLike(selectedTrackForOptions);
+                playNext(selectedTrackForOptions);
                 closeOptionsMenu();
               }}
-              className="w-full flex items-center space-x-3.5 py-3 px-2 rounded-xl active:bg-[#1A1A20] text-left transition-colors"
+              className="w-full flex items-center space-x-3.5 py-2.5 px-2 rounded-xl active:bg-[#1A1A20] text-left transition-colors"
             >
-              <Heart className={`w-5 h-5 ${isLiked ? 'text-white fill-white drop-shadow-[0_0_6px_rgba(255,255,255,0.6)]' : 'text-[#94A3B8]'}`} />
-              <span>{isLiked ? 'Remove from Liked Songs' : 'Add to Liked Songs'}</span>
+              <ListStart className="w-5 h-5 text-slate-300" />
+              <span>Play Next</span>
             </button>
 
-            {/* Add to Playlist Action */}
             <button
-              onClick={() => setIsAddToPlaylistOpen(true)}
-              className="w-full flex items-center space-x-3.5 py-3 px-2 rounded-xl active:bg-[#1A1A20] text-left transition-colors"
+              onClick={() => {
+                addToQueue(selectedTrackForOptions);
+                closeOptionsMenu();
+              }}
+              className="w-full flex items-center space-x-3.5 py-2.5 px-2 rounded-xl active:bg-[#1A1A20] text-left transition-colors"
             >
-              <PlusCircle className="w-5 h-5 text-[#94A3B8]" />
-              <span>Add to playlist</span>
+              <ListPlus className="w-5 h-5 text-[#94A3B8]" />
+              <span>Add to Queue</span>
             </button>
 
             <button
               onClick={() => {
                 closeOptionsMenu();
-                setCurrentTab('search');
+                setQueueOpen(true);
               }}
-              className="w-full flex items-center space-x-3.5 py-3 px-2 rounded-xl active:bg-[#1A1A20] text-left transition-colors"
+              className="w-full flex items-center space-x-3.5 py-2.5 px-2 rounded-xl active:bg-[#1A1A20] text-left transition-colors"
             >
-              <Disc3 className="w-5 h-5 text-[#94A3B8]" />
-              <span>{selectedTrackForOptions.album ? `Album: ${selectedTrackForOptions.album}` : 'Search more tracks'}</span>
+              <ListMusic className="w-5 h-5 text-[#94A3B8]" />
+              <span>View Play Queue</span>
             </button>
 
             <button
+              onClick={() => {
+                toggleLike(selectedTrackForOptions);
+                closeOptionsMenu();
+              }}
+              className="w-full flex items-center space-x-3.5 py-2.5 px-2 rounded-xl active:bg-[#1A1A20] text-left transition-colors"
+            >
+              <Heart className={`w-5 h-5 ${isLiked ? 'text-white fill-white' : 'text-[#94A3B8]'}`} />
+              <span>{isLiked ? 'Remove from Liked Songs' : 'Add to Liked Songs'}</span>
+            </button>
+
+            <button
+              onClick={() => setIsAddToPlaylistOpen(true)}
+              className="w-full flex items-center space-x-3.5 py-2.5 px-2 rounded-xl active:bg-[#1A1A20] text-left transition-colors"
+            >
+              <PlusCircle className="w-5 h-5 text-[#94A3B8]" />
+              <span>Add to playlist</span>
+            </button>
+
+            {selectedTrackForOptions.album && selectedTrackForOptions.album !== 'Single' && (
+              <button
+                onClick={() => {
+                  const t = selectedTrackForOptions;
+                  closeOptionsMenu();
+                  setFullScreenOpen(false);
+                  openAlbum({ id: t.albumId || '', title: t.album, artwork: t.artwork });
+                }}
+                className="w-full flex items-center space-x-3.5 py-2.5 px-2 rounded-xl active:bg-[#1A1A20] text-left transition-colors"
+              >
+                <Disc3 className="w-5 h-5 text-[#94A3B8]" />
+                <span>View Album: {selectedTrackForOptions.album}</span>
+              </button>
+            )}
+
+            <button
               onClick={handleShare}
-              className="w-full flex items-center space-x-3.5 py-3 px-2 rounded-xl active:bg-[#1A1A20] text-left transition-colors"
+              className="w-full flex items-center space-x-3.5 py-2.5 px-2 rounded-xl active:bg-[#1A1A20] text-left transition-colors"
             >
               <Share2 className="w-5 h-5 text-[#94A3B8]" />
               <span>Share song</span>
             </button>
           </div>
 
-          {/* Close Button */}
           <button
             onClick={closeOptionsMenu}
-            className="w-full py-3 bg-[#1A1A20] hover:bg-[#22222A] rounded-2xl text-center text-sm font-bold text-white active:scale-98 border border-white/10 transition-all"
+            className="w-full py-3 bg-[#1A1A20] hover:bg-[#22222A] rounded-2xl text-center text-sm font-bold text-white border border-white/10 transition-all"
           >
             Close
           </button>
         </div>
       </div>
 
-      {/* Add To Playlist Modal */}
       {isAddToPlaylistOpen && (
         <AddToPlaylistModal
           isOpen={isAddToPlaylistOpen}

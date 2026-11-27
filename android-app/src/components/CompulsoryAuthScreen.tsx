@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { CheckCircle2, AlertCircle, ShieldCheck, Lock, Headphones, ArrowRight, Trash2, Mail } from 'lucide-react';
 import { useAuthStore, AuthUser } from '../store/useAuthStore';
 import { api } from '../services/api';
+import { nativeGoogleSignIn, isNativeAndroid, isGoogleAuthCancelled } from '../services/googleNativeAuth';
 
 declare global {
   interface Window {
@@ -164,11 +165,33 @@ export const CompulsoryAuthScreen: React.FC = () => {
     }
   };
 
-  // Launch Google Sign-In with Direct OAuth 2.0 URL (Bypasses postMessage WebView freezing)
-  const triggerGoogleSignIn = () => {
+  // Launch Native Android Google Account Chooser (Play Services / AccountManager) or Web OAuth fallback
+  const triggerGoogleSignIn = async () => {
     setError(null);
     setIsLoading(true);
     setSuccessMsg('Opening Google Sign-In...');
+
+    if (isNativeAndroid()) {
+      try {
+        const res = await nativeGoogleSignIn(GOOGLE_CLIENT_ID);
+        if (res && res.user && res.token) {
+          setSuccessMsg(`Welcome, ${res.user.displayName}!`);
+          setTimeout(() => {
+            handleAuthSuccess(res.user, res.token);
+          }, 250);
+          return;
+        }
+        throw new Error('Authentication did not return a user session.');
+      } catch (err: any) {
+        setIsLoading(false);
+        setSuccessMsg(null);
+        if (isGoogleAuthCancelled(err)) {
+          return;
+        }
+        setError(err?.message || 'Google Sign-In failed. You can also enter your Gmail below.');
+        return;
+      }
+    }
 
     const redirectUri = 'https://localhost';
     const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(GOOGLE_CLIENT_ID)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=token&scope=${encodeURIComponent('email profile openid')}&prompt=select_account`;
@@ -231,14 +254,17 @@ export const CompulsoryAuthScreen: React.FC = () => {
         const errorMsg = params.get('error');
         if (errorMsg) {
           setIsLoading(false);
-          setError(`Google Sign-In notice: ${errorMsg}`);
+          setSuccessMsg(null);
+          if (errorMsg !== 'popup_closed') {
+            setError(`Google Sign-In notice: ${errorMsg}`);
+          }
         }
       } catch (err) {
         console.warn('[Melodyx Auth] Error parsing native redirect URL:', err);
       }
     };
 
-    // 2. Window postMessage handler for OAuth popup
+    // 2. Window postMessage handler for OAuth popup (web fallback)
     const handleWindowMessage = (event: MessageEvent) => {
       try {
         if (!event.data) return;
@@ -255,6 +281,7 @@ export const CompulsoryAuthScreen: React.FC = () => {
     let attempts = 0;
 
     const initGsi = () => {
+      if (isNativeAndroid()) return true;
       if (window.google?.accounts?.id && googleBtnRef.current) {
         try {
           window.google.accounts.id.initialize({
@@ -283,7 +310,7 @@ export const CompulsoryAuthScreen: React.FC = () => {
       return false;
     };
 
-    if (!initGsi()) {
+    if (!isNativeAndroid() && !initGsi()) {
       checkInterval = setInterval(() => {
         attempts++;
         if (initGsi() || attempts > 20) {
@@ -352,8 +379,10 @@ export const CompulsoryAuthScreen: React.FC = () => {
 
         {/* PRIMARY ACTION: Sign In with Google Button */}
         <div className="space-y-3 pt-2">
-          {/* Rendered official Google button if GSI initialized */}
-          <div ref={googleBtnRef} className="flex justify-center min-h-[44px]" />
+          {/* Rendered official Google button only on web browser (native Android uses GMS GoogleSignIn) */}
+          {!isNativeAndroid() && (
+            <div ref={googleBtnRef} className="flex justify-center min-h-[44px]" />
+          )}
 
           {/* High-visibility direct trigger button */}
           <button

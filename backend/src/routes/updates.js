@@ -3,25 +3,26 @@ const router = express.Router();
 
 // Melody X Production Remote Release Configuration
 const LATEST_RELEASE = {
-  latestVersion: '2.2.0',
-  latestVersionCode: 3,
-  version: '2.2.0', // backwards compatibility
-  versionCode: 3,
+  latestVersion: '2.3.0',
+  latestVersionCode: 4,
+  version: '2.3.0', // backwards compatibility
+  versionCode: 4,
   releaseDate: 'November 2026',
   minimumSupportedVersion: '1.0.0',
   minimumSupportedVersionCode: 1,
   minSupportedVersion: '1.0.0', // backwards compatibility
-  title: 'Melody X 2nd Major Update (v2.2.0)',
-  releaseNotes: "What's New in Melody X v2.2.0:\n- Fixed Google Sign-In & verified profile synchronization.\n- Added Add to Playlist (select existing & create new inline).\n- Highest clarity 320kbps audio streaming.\n- Song-specific posters and artwork.\n- Device local time greetings with user name.\n- Resilient playlist import from Spotify, JioSaavn & YouTube.\n- Optimized backend caching and rate limiting.\n- Preserved background music playback.",
+  title: 'Melody X Major Upgrade (v2.3.0)',
+  releaseNotes:
+    "What's New in Melody X v2.3.0:\n- Native Android Google Sign-In without browser blocks.\n- Movie-identified personalized music recommendations.\n- Dynamically changing Trending Movie Soundtracks.\n- Spotify-inspired Music Queue with Play Next & reordering.\n- Smooth song-swiping in Full-Screen Player & playing album animations.\n- Full Playlist management (rename, cover artwork, reorder & delete).\n- Dedicated Movie Soundtrack Album & Artist detail views.\n- Replaced external placeholder logos with MelodyX artwork & improved update installer.",
   changelog: [
-    'Fixed Google Sign-In & verified profile synchronization',
-    'Fixed Add to Playlist with library playlists and inline creation',
-    'Optimized audio clarity with studio 320kbps streams',
-    'Fixed song-specific posters and eliminated duplicate artwork',
-    'Dynamic client device time greetings with user name',
-    'Improved Spotify, JioSaavn & YouTube playlist imports',
-    'Optimized backend with in-flight deduplication and caching',
-    'Preserved foreground service background music playback'
+    'Native Android Google Sign-In (no disallowed_useragent block)',
+    'Personalized movie-identified music recommendations',
+    'Auto-updating Trending Movie Soundtracks showcase',
+    'Spotify-style Music Queue with Play Next, Add to Queue & reordering',
+    'Left/right song-swiping in player & smooth screen transitions',
+    'Full Playlist management with rename, cover edit & track reordering',
+    'Movie soundtrack album search & Artist catalog views',
+    'Clean Android screen boundaries & bug-free update installer'
   ],
   apkDownloadUrl: '/download/apk',
   downloadUrl: '/download/apk',

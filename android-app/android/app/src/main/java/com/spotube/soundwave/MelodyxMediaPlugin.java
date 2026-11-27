@@ -281,30 +281,39 @@ public class MelodyxMediaPlugin extends Plugin {
                 InputStream input = connection.getInputStream();
                 FileOutputStream output = new FileOutputStream(destinationFile);
 
-                byte[] data = new byte[8192];
-                long total = 0;
-                int count;
-                long lastReportTime = 0;
+                try {
+                    byte[] data = new byte[8192];
+                    long total = 0;
+                    int count;
+                    long lastReportTime = 0;
 
-                while ((count = input.read(data)) != -1) {
-                    total += count;
-                    output.write(data, 0, count);
+                    while ((count = input.read(data)) != -1) {
+                        total += count;
+                        output.write(data, 0, count);
 
-                    long now = System.currentTimeMillis();
-                    if (fileLength > 0 && (now - lastReportTime > 200 || total == fileLength)) {
-                        lastReportTime = now;
-                        int percent = (int) ((total * 100) / fileLength);
-                        JSObject progressObj = new JSObject();
-                        progressObj.put("percent", percent);
-                        progressObj.put("bytesDownloaded", total);
-                        progressObj.put("totalBytes", fileLength);
-                        notifyListeners("downloadProgress", progressObj);
+                        long now = System.currentTimeMillis();
+                        if (now - lastReportTime > 200 || (fileLength > 0 && total == fileLength)) {
+                            lastReportTime = now;
+                            int percent = fileLength > 0 ? (int) ((total * 100) / fileLength) : Math.min(95, (int) (total / 100000));
+                            JSObject progressObj = new JSObject();
+                            progressObj.put("percent", percent);
+                            progressObj.put("bytesDownloaded", total);
+                            progressObj.put("totalBytes", Math.max(0, fileLength));
+                            notifyListeners("downloadProgress", progressObj);
+                        }
                     }
-                }
 
-                output.flush();
-                output.close();
-                input.close();
+                    JSObject doneProgress = new JSObject();
+                    doneProgress.put("percent", 100);
+                    doneProgress.put("bytesDownloaded", total);
+                    doneProgress.put("totalBytes", fileLength > 0 ? fileLength : total);
+                    notifyListeners("downloadProgress", doneProgress);
+                    output.flush();
+                } finally {
+                    try { output.close(); } catch (Exception ignored) {}
+                    try { input.close(); } catch (Exception ignored) {}
+                    connection.disconnect();
+                }
 
                 // Launch package installer on main thread
                 new Handler(Looper.getMainLooper()).post(() -> {

@@ -3,6 +3,7 @@ import { X, Plus, Music2, Check, AlertCircle, CheckCircle2, ListMusic } from 'lu
 import { Track, Playlist } from '../types';
 import { playlistStorage } from '../services/api';
 import { useAuthStore } from '../store/useAuthStore';
+import { useMobilePlayerStore } from '../store/useMobilePlayerStore';
 
 interface AddToPlaylistModalProps {
   isOpen: boolean;
@@ -70,6 +71,7 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({
 
     const saved = playlistStorage.savePlaylist(updatedPlaylist);
     setPlaylists(saved);
+    useMobilePlayerStore.getState().bumpLibraryRevision();
     showFeedback('success', `Added to "${pl.title}"!`);
     if (onAdded) onAdded(pl.title);
   };
@@ -101,6 +103,7 @@ export const AddToPlaylistModal: React.FC<AddToPlaylistModalProps> = ({
 
     const saved = playlistStorage.savePlaylist(newPlaylist);
     setPlaylists(saved);
+    useMobilePlayerStore.getState().bumpLibraryRevision();
     setNewTitle('');
     setIsCreating(false);
     showFeedback('success', `Created "${title}" and added song!`);

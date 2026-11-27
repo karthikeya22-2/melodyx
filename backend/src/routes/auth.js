@@ -26,20 +26,49 @@ function authMiddleware(req, res, next) {
   }
 }
 
-// Optional Auth (works for guests too)
+// Optional Auth (ensures strict per-user isolation across devices/accounts)
 function optionalAuth(req, res, next) {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.split(' ')[1];
     try {
       const decoded = jwt.verify(token, JWT_SECRET);
-      req.user = db.findUserById(decoded.id);
+      let found = db.findUserById(decoded.id);
+      if (!found && decoded.id && decoded.email) {
+        found = db.createUser({
+          id: decoded.id,
+          email: decoded.email,
+          displayName: decoded.email.split('@')[0],
+          avatarUrl: '',
+          preferredLanguages: [],
+          createdAt: new Date().toISOString()
+        });
+      }
+      if (found) req.user = found;
     } catch (e) {
       // Ignore invalid token in optional auth
     }
   }
   if (!req.user) {
-    req.user = db.findUserById('demo-user-1'); // Default demo account
+    const xUserId = req.headers['x-user-id'];
+    const xUserEmail = req.headers['x-user-email'];
+    if (xUserId && typeof xUserId === 'string' && xUserId !== 'demo-user-1') {
+      let existing = db.findUserById(xUserId);
+      if (!existing && xUserEmail) {
+        existing = db.createUser({
+          id: xUserId,
+          email: String(xUserEmail),
+          displayName: String(xUserEmail).split('@')[0],
+          avatarUrl: '',
+          preferredLanguages: [],
+          createdAt: new Date().toISOString()
+        });
+      }
+      if (existing) req.user = existing;
+    }
+  }
+  if (!req.user) {
+    req.user = db.findUserById('demo-user-1'); // Default guest account
   }
   next();
 }

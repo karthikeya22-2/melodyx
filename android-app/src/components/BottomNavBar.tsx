@@ -13,7 +13,7 @@ export const BottomNavBar: React.FC = () => {
   ] as const;
 
   return (
-    <nav className="shrink-0 w-full bg-[#0A0A0C] border-t border-[#1C1C22] flex items-center justify-around px-2 z-40 select-none pt-2 pb-[max(env(safe-area-inset-bottom,0px),8px)]">
+    <nav className="shrink-0 w-full bg-[#0A0A0C] border-t border-[#1C1C22] flex items-center justify-around px-2 z-40 select-none pt-2 pb-2">
       {tabs.map(tab => {
         const Icon = tab.icon;
         const isActive = currentTab === tab.id;

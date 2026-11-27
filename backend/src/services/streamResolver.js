@@ -43,7 +43,7 @@ class StreamResolver {
       }
     }
 
-    const localTrack = catalog.getTrackById(trackId);
+    const localTrack = await catalog.getTrackById(trackId);
     const songTitle = title || (localTrack ? localTrack.title : 'Track');
     const songArtist = artist || (localTrack ? localTrack.artist : '');
 
@@ -169,7 +169,7 @@ class StreamResolver {
 
       const rangeHeader = req.headers.range;
       const fetchHeaders = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) SoundWave/2.0'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MelodyX/2.2'
       };
       if (rangeHeader) {
         fetchHeaders['Range'] = rangeHeader;

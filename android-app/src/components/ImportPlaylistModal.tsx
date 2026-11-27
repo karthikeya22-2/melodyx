@@ -88,6 +88,7 @@ export const ImportPlaylistModal: React.FC<ImportPlaylistModalProps> = ({
 
       setProgressStep('Saving playlist to your library...');
       playlistStorage.savePlaylist(imported);
+      useMobilePlayerStore.getState().bumpLibraryRevision();
       setSuccessPlaylist(imported);
 
       setTimeout(() => {

@@ -4,9 +4,9 @@
 window.APP_CONFIG = {
   name: 'Melodyx',
   tagline: 'Your Music. Your World.',
-  version: '2.1.0',
+  version: '2.3.0',
   releaseDate: 'November 2026',
-  apkSize: '6.42 MB',
+  apkSize: '6.75 MB',
   minAndroid: 'Android 8.0+ (Oreo, Pie, 10, 11, 12, 13, 14, 15)',
   targetSdk: 'Android 15 (API 35)',
   packageName: 'com.spotube.soundwave',
@@ -19,15 +19,15 @@ window.APP_CONFIG = {
   githubUrl: 'https://github.com/karthikeya22-2/download-melodyx',
   webAppStatus: 'Coming Soon',
 
-  // What's New in v2.1.0
+  // What's New in v2.3.0
   changelog: [
-    'Fixed Missing Music Notification – Real-time media notification with play/pause, next/previous buttons, and album artwork.',
-    'Android Lock-Screen Controls – Full lock-screen media player and timeline scrubber support via AndroidX MediaSession.',
-    'Enhanced Background Playback – Uninterrupted low-power audio streaming with screen off.',
-    'In-App Auto Updater – Direct one-tap update download and package installation.',
-    'Universal Playlist Importer – Import playlists from Spotify, JioSaavn, YouTube, and Apple Music directly.',
-    'Curated Search Engine – Returns strictly 3–4 results max with smart Exact Match identification.',
-    'Seamless Autoplay Redirection – Transitions from search directly to your imported or liked playlists.'
+    'Native Android Google Sign-In – Seamless device Google Account picker without browser blocks.',
+    'Movie-Identified Recommendations – Personalized songs & related cinema soundtracks tailored to your listening.',
+    'Dynamic Trending Movie Soundtracks – Auto-updating cinema soundtrack spotlight and language filtering.',
+    'Spotify-Inspired Music Queue – View queue history, Play Next, Add to Queue, remove & reorder tracks.',
+    'Smooth Song-Swiping & Album Animations – Swipe left/right on artwork and watch active albums animate.',
+    'Full Playlist Management – Rename playlists, edit descriptions & covers, reorder tracks, and safe delete.',
+    'Improved Search & Artwork Quality – Replaced third-party placeholders with Melodyx branding & 320kbps AAC.'
   ],
 
   // Legally Available Free Music Preview Tracks (Creative Commons CC-BY / Free Music Archive / Jamendo)

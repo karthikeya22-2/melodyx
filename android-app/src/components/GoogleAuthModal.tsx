@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, AlertCircle, LogOut, ShieldCheck, Headphones, Mail } from 'lucide-react';
 import { useAuthStore } from '../store/useAuthStore';
 import { api } from '../services/api';
+import { nativeGoogleSignIn, isNativeAndroid, isGoogleAuthCancelled } from '../services/googleNativeAuth';
 
 interface GoogleAuthModalProps {
   isOpen?: boolean;
@@ -67,9 +68,30 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({ isOpen, onClos
 
   if (!isVisible) return null;
 
-  const handleGoogleSignIn = () => {
+  const handleGoogleSignIn = async () => {
     setIsLoading(true);
     setError(null);
+    setSuccessMsg(null);
+
+    if (isNativeAndroid()) {
+      try {
+        const res = await nativeGoogleSignIn(GOOGLE_CLIENT_ID);
+        if (res && res.user && res.token) {
+          login(res.user, res.token);
+          setSuccessMsg(`Welcome, ${res.user.displayName}!`);
+          setTimeout(handleClose, 400);
+          return;
+        }
+        throw new Error('Authentication did not return a user session.');
+      } catch (err: any) {
+        setIsLoading(false);
+        if (isGoogleAuthCancelled(err)) {
+          return;
+        }
+        setError(err?.message || 'Google verification failed. Please try again.');
+        return;
+      }
+    }
 
     if (window.google?.accounts?.oauth2) {
       try {

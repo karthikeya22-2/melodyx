@@ -1,15 +1,23 @@
 package com.spotube.soundwave;
 
 import android.app.Dialog;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
+import android.view.View;
+import android.view.Window;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -18,8 +26,44 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(MelodyxMediaPlugin.class);
+        registerPlugin(MelodyxGoogleAuthPlugin.class);
         super.onCreate(savedInstanceState);
+        setupSystemBarBoundaries();
         setupGoogleCompatibleWebView();
+    }
+
+    private void setupSystemBarBoundaries() {
+        try {
+            Window window = getWindow();
+            int bgDark = Color.parseColor("#0A0A0C");
+            window.setStatusBarColor(bgDark);
+            window.setNavigationBarColor(bgDark);
+            if (window.getDecorView() != null) {
+                window.getDecorView().setBackgroundColor(bgDark);
+            }
+            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
+            if (controller != null) {
+                controller.setAppearanceLightStatusBars(false);
+                controller.setAppearanceLightNavigationBars(false);
+            }
+
+            View contentView = findViewById(android.R.id.content);
+            if (contentView != null) {
+                contentView.setBackgroundColor(bgDark);
+                ViewCompat.setOnApplyWindowInsetsListener(contentView, (v, windowInsets) -> {
+                    Insets insets = windowInsets.getInsets(
+                        WindowInsetsCompat.Type.systemBars()
+                            | WindowInsetsCompat.Type.displayCutout()
+                            | WindowInsetsCompat.Type.ime()
+                    );
+                    v.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+                    return WindowInsetsCompat.CONSUMED;
+                });
+                ViewCompat.requestApplyInsets(contentView);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
     @Override
@@ -154,6 +198,8 @@ public class MainActivity extends BridgeActivity {
                             }
                         });
 
+                        oauthDialog.setOnCancelListener(dialog -> dispatchTokenToMainWebView("error=popup_closed"));
+                        oauthDialog.setOnDismissListener(dialog -> dispatchTokenToMainWebView("error=popup_closed"));
                         oauthDialog.setContentView(popupView);
                         oauthDialog.show();
 

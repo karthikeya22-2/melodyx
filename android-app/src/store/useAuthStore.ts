@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { nativeGoogleSignOut } from '../services/googleNativeAuth';
 
 export interface AuthUser {
   id: string;
@@ -71,6 +72,7 @@ export const useAuthStore = create<AuthStore>((set, get) => {
     },
 
     logout: () => {
+      nativeGoogleSignOut().catch(() => {});
       try {
         localStorage.removeItem(STORAGE_KEYS.USER);
         localStorage.removeItem(STORAGE_KEYS.TOKEN);

@@ -11,25 +11,34 @@ import { AppLoadingScreen } from './components/AppLoadingScreen';
 import { CompulsoryAuthScreen } from './components/CompulsoryAuthScreen';
 import { GoogleAuthModal } from './components/GoogleAuthModal';
 import { UpdateModal, UpdateInfo } from './components/UpdateModal';
+import { AlbumDetailsView } from './components/AlbumDetailsView';
+import { ArtistDetailsView } from './components/ArtistDetailsView';
+import { QueueDrawer } from './components/QueueDrawer';
 import { useMobilePlayerStore } from './store/useMobilePlayerStore';
 import { useAuthStore } from './store/useAuthStore';
 import { api } from './services/api';
 import { MelodyxMedia } from './services/melodyxNativeMedia';
 
 export const App: React.FC = () => {
-  const { currentTab, setCurrentTab, isFullScreenOpen, setFullScreenOpen, isOptionsMenuOpen, closeOptionsMenu, selectedPlaylist, setSelectedPlaylist } = useMobilePlayerStore();
-  const { isAuthenticated, token, updateUser } = useAuthStore();
+  const { currentTab, selectedAlbum, selectedArtist, toastMessage, reloadUserScopedData } = useMobilePlayerStore();
+  const { isAuthenticated, token, user, updateUser } = useAuthStore();
   const [isIntroLoading, setIsIntroLoading] = useState(true);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
 
-  // Synchronize and refresh authenticated Google profile across app launches
+  useEffect(() => {
+    reloadUserScopedData();
+  }, [user?.id]);
+
   useEffect(() => {
     if (token) {
-      api.getCurrentUser(token).then(refreshedUser => {
-        if (refreshedUser && refreshedUser.email) {
-          updateUser(refreshedUser);
-        }
-      }).catch(() => {});
+      api
+        .getCurrentUser(token)
+        .then(refreshedUser => {
+          if (refreshedUser && refreshedUser.email) {
+            updateUser(refreshedUser);
+          }
+        })
+        .catch(() => {});
     }
   }, [token]);
 
@@ -38,17 +47,16 @@ export const App: React.FC = () => {
     return () => clearTimeout(timer);
   }, []);
 
-  // Check for updates on startup
   useEffect(() => {
     const checkUpdatesOnStart = async () => {
       try {
-        let currentVer = '2.0.0';
-        let currentCode = 1;
+        let currentVer = '2.2.0';
+        let currentCode = 3;
         try {
           const verInfo = await MelodyxMedia.getAppVersion();
           if (verInfo && verInfo.versionName) {
             currentVer = verInfo.versionName;
-            currentCode = Number(verInfo.versionCode) || 1;
+            currentCode = Number(verInfo.versionCode) || 3;
           }
         } catch (e) { }
 
@@ -68,31 +76,41 @@ export const App: React.FC = () => {
     const handleBack = (): boolean => {
       const state = useMobilePlayerStore.getState();
 
-      // 1. If Full-Screen Player is open, close it
-      if (state.isFullScreenOpen) {
-        state.setFullScreenOpen(false);
-        return true;
-      }
-
-      // 2. If Options BottomSheet is open, close it
       if (state.isOptionsMenuOpen) {
         state.closeOptionsMenu();
         return true;
       }
 
-      // 3. If in Playlist detail view, return to Library
+      if (state.isQueueOpen) {
+        state.setQueueOpen(false);
+        return true;
+      }
+
+      if (state.isFullScreenOpen) {
+        state.setFullScreenOpen(false);
+        return true;
+      }
+
+      if (state.selectedAlbum) {
+        state.closeAlbum();
+        return true;
+      }
+
+      if (state.selectedArtist) {
+        state.closeArtist();
+        return true;
+      }
+
       if (state.selectedPlaylist) {
         state.setSelectedPlaylist(null);
         return true;
       }
 
-      // 4. If on Search, Library, or Settings, navigate back to Home
       if (state.currentTab !== 'home') {
         state.setCurrentTab('home');
         return true;
       }
 
-      // 5. Already on Home tab with nothing open
       return false;
     };
 
@@ -119,29 +137,42 @@ export const App: React.FC = () => {
     return <AppLoadingScreen />;
   }
 
-  // Compulsory Google Authentication Gate
   if (!isAuthenticated) {
     return <CompulsoryAuthScreen />;
   }
 
   return (
-    <div className="flex flex-col h-full w-full max-w-md mx-auto bg-[#0A0A0C] text-white overflow-hidden select-none relative shadow-2xl border-x border-white/5">
-      {/* Active Screen Tab with min-h-0 so flexbox allows scrolling rather than overflowing */}
+    <div className="flex flex-col h-full w-full max-w-md mx-auto bg-[#0A0A0C] text-white overflow-hidden select-none relative shadow-2xl">
+      {/* Global Non-Intrusive Toast Banner */}
+      {toastMessage && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-white text-black text-xs font-extrabold shadow-2xl border border-white/20 animate-fadeIn pointer-events-none">
+          {toastMessage}
+        </div>
+      )}
+
+      {/* Active Screen Tab / Album or Artist Detail View inside main stage */}
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
-        {currentTab === 'home' && <HomeScreen />}
-        {currentTab === 'search' && <SearchScreen />}
-        {currentTab === 'library' && <LibraryScreen />}
-        {currentTab === 'settings' && <SettingsScreen />}
+        {selectedAlbum ? (
+          <AlbumDetailsView />
+        ) : selectedArtist ? (
+          <ArtistDetailsView />
+        ) : (
+          <>
+            {currentTab === 'home' && <HomeScreen />}
+            {currentTab === 'search' && <SearchScreen />}
+            {currentTab === 'library' && <LibraryScreen />}
+            {currentTab === 'settings' && <SettingsScreen />}
+          </>
+        )}
       </div>
 
-      {/* Floating Mini Player (directly above bottom nav) */}
+      {/* Floating Mini Player & Bottom Nav */}
       <MiniPlayer />
-
-      {/* Fixed Bottom Navigation Bar */}
       <BottomNavBar />
 
-      {/* Full-Screen Now Playing Drawer with Waveform Scrubber */}
+      {/* Full-Screen Player & Queue Drawer */}
       <FullScreenPlayer />
+      <QueueDrawer />
 
       {/* Bottom Sheet Menu */}
       <BottomSheetMenu />

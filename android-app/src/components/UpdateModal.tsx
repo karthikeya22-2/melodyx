@@ -30,21 +30,36 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ updateInfo, onClose })
   const [needsPermission, setNeedsPermission] = useState(false);
 
   useEffect(() => {
-    let sub: any = null;
+    let active = true;
+    let handle: any = null;
     try {
-      sub = MelodyxMedia.addListener('downloadProgress', (data: { percent: number; bytesDownloaded: number; totalBytes: number }) => {
-        setProgress(data.percent || 0);
-        if (data.bytesDownloaded) {
-          setDownloadedMB((data.bytesDownloaded / (1024 * 1024)).toFixed(1));
+      const listenerPromise = MelodyxMedia.addListener(
+        'downloadProgress',
+        (data: { percent: number; bytesDownloaded: number; totalBytes: number }) => {
+          if (!active) return;
+          setProgress(typeof data.percent === 'number' ? data.percent : 0);
+          if (data.bytesDownloaded) {
+            setDownloadedMB((data.bytesDownloaded / (1024 * 1024)).toFixed(1));
+          }
+          if (data.totalBytes && data.totalBytes > 0) {
+            setTotalMB((data.totalBytes / (1024 * 1024)).toFixed(1));
+          }
         }
-        if (data.totalBytes) {
-          setTotalMB((data.totalBytes / (1024 * 1024)).toFixed(1));
-        }
-      });
+      );
+      Promise.resolve(listenerPromise)
+        .then(res => {
+          if (!active && res && res.remove) {
+            res.remove();
+          } else {
+            handle = res;
+          }
+        })
+        .catch(() => {});
     } catch (e) { }
 
     return () => {
-      if (sub && sub.remove) sub.remove();
+      active = false;
+      if (handle && handle.remove) handle.remove();
     };
   }, []);
 
@@ -198,7 +213,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ updateInfo, onClose })
               </div>
 
               <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
-                <span>{downloadedMB} MB / {totalMB || '6.4'} MB</span>
+                <span>
+                  {Number(totalMB) > 0 ? `${downloadedMB} MB / ${totalMB} MB` : `${downloadedMB} MB downloaded`}
+                </span>
                 <span>Do not close Melody X</span>
               </div>
             </div>
