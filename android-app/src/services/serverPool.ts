@@ -7,7 +7,8 @@ export interface BackendServerHealth {
 }
 
 const PRIMARY_BACKEND =
-  (import.meta as any).env?.VITE_API_URL || 'https://melodyx-zday.onrender.com';
+  (import.meta as any).env?.VITE_API_URL || 'https://melodyx-api-edge.melodyx.workers.dev';
+const RENDER_FALLBACK_BACKEND = 'https://melodyx-zday.onrender.com';
 
 const ENV_POOL_RAW: string = (import.meta as any).env?.VITE_API_URLS || '';
 const REMOTE_MANIFEST_URL =
@@ -62,6 +63,8 @@ class BackendServerPool {
 
     const primary = normalizeServerUrl(PRIMARY_BACKEND);
     if (isValidHttpUrl(primary)) urls.add(primary);
+    const renderBackup = normalizeServerUrl(RENDER_FALLBACK_BACKEND);
+    if (isValidHttpUrl(renderBackup)) urls.add(renderBackup);
 
     for (const u of ENV_POOL_RAW.split(',').map(normalizeServerUrl)) {
       if (isValidHttpUrl(u)) urls.add(u);

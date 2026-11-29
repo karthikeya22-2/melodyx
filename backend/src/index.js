@@ -82,8 +82,13 @@ app.use((req, res, next) => {
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '../public')));
-app.get('/logo.png', (req, res) => res.sendFile(path.join(__dirname, '../public/logo.png')));
-app.get('/assets/logo/logo.png', (req, res) => res.sendFile(path.join(__dirname, '../public/logo.png')));
+const sendLogo = (req, res) => {
+  const logoPath = path.join(__dirname, '../public/logo.png');
+  if (fs.existsSync(logoPath)) return res.sendFile(logoPath);
+  return res.redirect('https://melodyx-zday.onrender.com/logo.png');
+};
+app.get('/logo.png', sendLogo);
+app.get('/assets/logo/logo.png', sendLogo);
 
 // Routes
 app.use('/api/auth', authRouter);
@@ -116,21 +121,7 @@ function sendApkDownload(res) {
   } else if (fs.existsSync(gradleUnsignedApk)) {
     return res.download(gradleUnsignedApk, 'Melodyx-v2.3.0.apk');
   } else {
-    return res.status(404).send(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <title>Download Melodyx APK</title>
-        </head>
-        <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0A0A0C; color: #fff; text-align: center; padding: 40px 20px;">
-          <h2 style="color: #E2E8F0;">Melodyx APK Not Found Yet</h2>
-          <p style="color: #94A3B8; max-width: 480px; margin: 0 auto; line-height: 1.6;">
-            Build the APK in Android Studio or place <code>Melodyx-v2.3.0.apk</code> into the <code>backend/apk/</code> directory.
-          </p>
-        </body>
-      </html>
-    `);
+    return res.redirect(process.env.APK_REDIRECT_URL || 'https://melodyx-zday.onrender.com/download/apk');
   }
 }
 

@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "melodyx-api-edge",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-29",
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.05
+    }
+  },
+  "vars": {
+    "UPSTREAM_SERVERS": "https://melodyx-zday.onrender.com",
+    "APK_REDIRECT_URL": "https://melodyx-zday.onrender.com/download/apk"
+  },
+  "triggers": {
+    "crons": ["*/12 * * * *"]
+  }
+}

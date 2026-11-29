@@ -1,12 +1,18 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-28T15:55:00Z",
+  "updatedAt": "2026-11-29T07:22:00Z",
   "strategy": "health-round-robin",
   "servers": [
     {
+      "id": "cloudflare-edge",
+      "url": "https://melodyx-api-edge.melodyx.workers.dev",
+      "priority": 1,
+      "enabled": true
+    },
+    {
       "id": "render-primary",
       "url": "https://melodyx-zday.onrender.com",
-      "priority": 1,
+      "priority": 2,
       "enabled": true
     }
   ]
