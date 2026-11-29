@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "updatedAt": "2026-11-28T15:55:00Z",
+  "strategy": "health-round-robin",
+  "servers": [
+    {
+      "id": "render-primary",
+      "url": "https://melodyx-zday.onrender.com",
+      "priority": 1,
+      "enabled": true
+    }
+  ]
+}
