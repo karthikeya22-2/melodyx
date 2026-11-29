@@ -4,6 +4,8 @@ const path = require('path');
 const fs = require('fs');
 require('dotenv').config();
 
+const db = require('./database');
+
 const { router: authRouter } = require('./routes/auth');
 const catalogRouter = require('./routes/catalog');
 const streamRouter = require('./routes/stream');
@@ -66,6 +68,10 @@ app.use((req, res, next) => {
     record.count++;
   }
   rateLimitWindow.set(ip, record);
+  if (rateLimitWindow.size > 5000) {
+    const oldestIp = rateLimitWindow.keys().next().value;
+    rateLimitWindow.delete(oldestIp);
+  }
 
   if (record.count > 150) {
     return res.status(429).json({ error: 'Too many requests. Please wait a moment before trying again.' });
@@ -257,15 +263,68 @@ app.get('/download/apk', (req, res) => sendApkDownload(res));
 app.get('/download', (req, res) => res.redirect('/download/apk'));
 app.get('/apk', (req, res) => res.redirect('/download/apk'));
 
-// Health check
+// Server Pool Discovery Endpoint (for Multi-Render Failover & Load Balancing)
+app.get('/api/servers', (req, res) => {
+  try {
+    const serversFile = path.join(__dirname, '../servers.json');
+    let pool = [];
+    if (fs.existsSync(serversFile)) {
+      const parsed = JSON.parse(fs.readFileSync(serversFile, 'utf-8'));
+      if (Array.isArray(parsed.servers)) {
+        pool = parsed.servers.filter(s => s && s.enabled !== false && s.url);
+      }
+    }
+    const extra = (process.env.EXTRA_BACKEND_SERVERS || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+    for (const url of extra) {
+      if (!pool.some(s => s.url === url)) {
+        pool.push({ id: `env-${pool.length + 1}`, url, priority: pool.length + 1, enabled: true });
+      }
+    }
+    res.json({ servers: pool, strategy: 'health-round-robin', updatedAt: new Date().toISOString() });
+  } catch (err) {
+    res.json({ servers: [{ id: 'render-primary', url: 'https://melodyx-zday.onrender.com', priority: 1, enabled: true }] });
+  }
+});
+
+// Health check (reports instance identity & memory pressure)
 app.get('/api/health', (req, res) => {
+  const mem = process.memoryUsage();
   res.json({
     status: 'healthy',
-    service: 'Spotube-Inspired Unified Music Backend',
-    version: '1.0.0',
+    service: 'MelodyX Backend API',
+    serverId: process.env.SERVER_ID || process.env.RENDER_SERVICE_ID || 'render-node',
+    version: '2.3.0',
+    uptimeSec: Math.round(process.uptime()),
+    memoryMB: Math.round(mem.rss / 1048576),
     timestamp: new Date().toISOString()
   });
 });
+
+// Global Express Error Guard (prevents unhandled route crashes)
+app.use((err, req, res, next) => {
+  console.error('[EXPRESS ERROR]', err?.stack || err?.message || err);
+  if (!res.headersSent) {
+    res.status(500).json({ error: 'Temporary server error, please retry.' });
+  }
+});
+
+process.on('unhandledRejection', reason => {
+  console.error('[PROCESS] Unhandled Rejection prevented crash:', reason);
+});
+
+process.on('uncaughtException', err => {
+  console.error('[PROCESS] Uncaught Exception prevented crash:', err);
+});
+
+const flushAndExit = () => {
+  db.flushSync();
+  process.exit(0);
+};
+process.on('SIGTERM', flushAndExit);
+process.on('SIGINT', flushAndExit);
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`🎵 Unified Music Platform Backend listening on port ${PORT}`);

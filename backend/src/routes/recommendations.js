@@ -47,15 +47,23 @@ router.get('/recent', optionalAuth, (req, res) => {
 
 // Trending
 router.get('/trending', async (req, res) => {
-  const lang = req.query.language;
-  const tracks = await discovery.getTrending(lang);
-  res.json(tracks);
+  try {
+    const lang = req.query.language;
+    const tracks = await discovery.getTrending(lang);
+    res.json(tracks);
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to load trending tracks' });
+  }
 });
 
 // Genre
 router.get('/genre/:genreId', async (req, res) => {
-  const tracks = await discovery.getGenreTracks(req.params.genreId);
-  res.json(tracks);
+  try {
+    const tracks = await discovery.getGenreTracks(req.params.genreId);
+    res.json(tracks);
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to load genre tracks' });
+  }
 });
 
 module.exports = router;

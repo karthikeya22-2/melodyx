@@ -54,29 +54,41 @@ router.get('/search', async (req, res) => {
 
 // Track Details
 router.get('/track/:id', async (req, res) => {
-  const track = await catalog.getTrackById(req.params.id);
-  if (!track) {
-    return res.status(404).json({ error: 'Track not found' });
+  try {
+    const track = await catalog.getTrackById(req.params.id);
+    if (!track) {
+      return res.status(404).json({ error: 'Track not found' });
+    }
+    res.json(track);
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to load track' });
   }
-  res.json(track);
 });
 
 // Artist Details
 router.get('/artist/:id', async (req, res) => {
-  const artist = await catalog.getArtistById(req.params.id, req.query.name || '');
-  if (!artist) {
-    return res.status(404).json({ error: 'Artist not found' });
+  try {
+    const artist = await catalog.getArtistById(req.params.id, req.query.name || '');
+    if (!artist) {
+      return res.status(404).json({ error: 'Artist not found' });
+    }
+    res.json(artist);
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to load artist' });
   }
-  res.json(artist);
 });
 
 // Album Details (Full Movie Soundtrack Tracklist)
 router.get('/album/:id', async (req, res) => {
-  const album = await catalog.getAlbumById(req.params.id, req.query.title || '');
-  if (!album) {
-    return res.status(404).json({ error: 'Album not found' });
+  try {
+    const album = await catalog.getAlbumById(req.params.id, req.query.title || '');
+    if (!album) {
+      return res.status(404).json({ error: 'Album not found' });
+    }
+    res.json(album);
+  } catch (err) {
+    res.status(500).json({ error: err.message || 'Failed to load album' });
   }
-  res.json(album);
 });
 
 // Import Playlist from Spotify, JioSaavn, YouTube, etc.

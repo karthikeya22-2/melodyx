@@ -58,6 +58,16 @@ class JioSaavnService {
     this.CACHE_TTL_MS = 20 * 60 * 1000;
   }
 
+  setBounded(map, key, value, maxSize) {
+    if (map.has(key)) {
+      map.delete(key);
+    } else if (map.size >= maxSize) {
+      const oldest = map.keys().next().value;
+      map.delete(oldest);
+    }
+    map.set(key, value);
+  }
+
   decryptMediaUrl(encryptedUrl, has320 = true) {
     if (!encryptedUrl) return null;
     try {
@@ -121,7 +131,7 @@ class JioSaavnService {
       isPreview: false
     };
 
-    this.trackCache.set(track.id, track);
+    this.setBounded(this.trackCache, track.id, track, 500);
     return track;
   }
 
@@ -278,7 +288,7 @@ class JioSaavnService {
       tracks
     };
 
-    this.albumCache.set(cacheKey, { ts: Date.now(), data: albumObj });
+    this.setBounded(this.albumCache, cacheKey, { ts: Date.now(), data: albumObj }, 200);
     return albumObj;
   }
 
@@ -332,7 +342,7 @@ class JioSaavnService {
       topAlbums
     };
 
-    this.artistCache.set(cacheKey, { ts: Date.now(), data: artistObj });
+    this.setBounded(this.artistCache, cacheKey, { ts: Date.now(), data: artistObj }, 150);
     return artistObj;
   }
 

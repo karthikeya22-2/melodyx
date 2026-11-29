@@ -11,6 +11,17 @@ const ytdlClient = new Ytdl();
 class StreamResolver {
   constructor() {
     this.streamCache = new Map();
+    this.MAX_STREAM_CACHE = 300;
+  }
+
+  setStreamCache(key, value) {
+    if (this.streamCache.has(key)) {
+      this.streamCache.delete(key);
+    } else if (this.streamCache.size >= this.MAX_STREAM_CACHE) {
+      const oldestKey = this.streamCache.keys().next().value;
+      this.streamCache.delete(oldestKey);
+    }
+    this.streamCache.set(key, value);
   }
 
   async resolveTrack(trackId, title, artist, forceRefresh = false) {
@@ -38,7 +49,7 @@ class StreamResolver {
           source: 'JioSaavn Studio 320kbps',
           cachedAt: Date.now()
         };
-        this.streamCache.set(trackId, streamInfo);
+        this.setStreamCache(trackId, streamInfo);
         return streamInfo;
       }
     }
@@ -152,7 +163,7 @@ class StreamResolver {
         cachedAt: Date.now()
       };
 
-      this.streamCache.set(trackId, streamInfo);
+      this.setStreamCache(trackId, streamInfo);
       return streamInfo;
     } catch (err) {
       console.error(`[RESOLVER] Extraction failure for ${songTitle} (${videoId}):`, err.message);
@@ -175,10 +186,19 @@ class StreamResolver {
         fetchHeaders['Range'] = rangeHeader;
       }
 
+      const upstreamAbort = new AbortController();
+      const abortTimer = setTimeout(() => upstreamAbort.abort(), 15000);
+      req.on('close', () => {
+        clearTimeout(abortTimer);
+        upstreamAbort.abort();
+      });
+
       let response = await fetch(audioUrl, {
         headers: fetchHeaders,
-        redirect: 'follow'
+        redirect: 'follow',
+        signal: upstreamAbort.signal
       });
+      clearTimeout(abortTimer);
 
       // If YouTube direct URL expired (403), invalidate cache and re-resolve fresh stream
       if (response.status === 403 || response.status === 410) {
@@ -187,10 +207,14 @@ class StreamResolver {
         streamInfo = await this.resolveTrack(trackId, title, artist, true);
         audioUrl = streamInfo.directUrl;
 
+        const retryAbort = new AbortController();
+        const retryTimer = setTimeout(() => retryAbort.abort(), 15000);
         response = await fetch(audioUrl, {
           headers: fetchHeaders,
-          redirect: 'follow'
+          redirect: 'follow',
+          signal: retryAbort.signal
         });
+        clearTimeout(retryTimer);
       }
 
       if (!response.ok && response.status !== 206) {
@@ -214,12 +238,16 @@ class StreamResolver {
 
       if (response.body) {
         const nodeReadable = Readable.fromWeb(response.body);
-        nodeReadable.on('error', err => {
+        const cleanupStream = () => {
+          try { nodeReadable.destroy(); } catch (e) {}
+        };
+        nodeReadable.on('error', () => {
+          cleanupStream();
           if (!res.headersSent) res.status(500).end();
+          else try { res.end(); } catch (e) {}
         });
-        req.on('close', () => {
-          nodeReadable.destroy();
-        });
+        res.on('error', cleanupStream);
+        req.on('close', cleanupStream);
         nodeReadable.pipe(res);
       } else {
         res.end();

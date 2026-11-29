@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { recommendationEngine } from '../services/recommendationEngine';
 import { api } from '../services/api';
+import { serverPool, BackendServerHealth } from '../services/serverPool';
 import { useAuthStore } from '../store/useAuthStore';
 import { MelodyxMedia } from '../services/melodyxNativeMedia';
 import { UpdateModal, UpdateInfo } from './UpdateModal';
@@ -27,6 +28,9 @@ export const SettingsScreen: React.FC = () => {
   const [installedVersion, setInstalledVersion] = useState('2.3.0');
   const [installedVersionCode, setInstalledVersionCode] = useState(4);
   const [activeModalUpdate, setActiveModalUpdate] = useState<UpdateInfo | null>(null);
+  const [serverStatuses, setServerStatuses] = useState<BackendServerHealth[]>(() => serverPool.getSnapshot());
+  const [newServerUrl, setNewServerUrl] = useState('');
+  const [isTestingServers, setIsTestingServers] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<{
     checked: boolean;
     isAvailable: boolean;
@@ -57,6 +61,37 @@ export const SettingsScreen: React.FC = () => {
   const handleClearHistory = () => {
     recommendationEngine.clearListeningHistory();
     showToast('Listening history & preferences reset');
+  };
+
+  const handleTestServers = async () => {
+    setIsTestingServers(true);
+    try {
+      const results = await serverPool.checkAllServersHealth();
+      setServerStatuses(results);
+      const healthyCount = results.filter(s => s.status === 'healthy').length;
+      showToast(`${healthyCount}/${results.length} backend servers online`);
+    } finally {
+      setIsTestingServers(false);
+    }
+  };
+
+  const handleAddServer = (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      serverPool.addBackupServer(newServerUrl);
+      setNewServerUrl('');
+      setServerStatuses(serverPool.getSnapshot());
+      showToast('Backup Render server added to pool');
+      handleTestServers();
+    } catch (err: any) {
+      showToast(err?.message || 'Invalid server URL');
+    }
+  };
+
+  const handleRemoveServer = (url: string) => {
+    serverPool.removeBackupServer(url);
+    setServerStatuses(serverPool.getSnapshot());
+    showToast('Removed backup server');
   };
 
   const handleCheckUpdates = async () => {
@@ -251,6 +286,77 @@ export const SettingsScreen: React.FC = () => {
               )}
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Multi-Server Failover Pool Section */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-xs font-bold text-[#94A3B8] uppercase tracking-wider">
+            Backend Servers (Failover)
+          </h2>
+          <button
+            type="button"
+            onClick={handleTestServers}
+            disabled={isTestingServers}
+            className="text-[11px] font-bold text-slate-300 hover:text-white disabled:opacity-50"
+          >
+            {isTestingServers ? 'Testing...' : 'Check Health'}
+          </button>
+        </div>
+        <div className="bg-[#131316] p-4 rounded-xl border border-white/10 space-y-3">
+          <div className="space-y-1.5">
+            {serverStatuses.map(srv => (
+              <div
+                key={srv.url}
+                className="flex items-center justify-between p-2 rounded-lg bg-[#1A1A20] border border-white/5 text-xs"
+              >
+                <div className="flex items-center space-x-2 min-w-0">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      srv.status === 'healthy'
+                        ? 'bg-emerald-400'
+                        : srv.status === 'degraded'
+                          ? 'bg-red-400'
+                          : 'bg-slate-500'
+                    }`}
+                  />
+                  <span className="truncate text-white font-medium text-[11px]">{srv.url}</span>
+                </div>
+                <div className="flex items-center space-x-2 shrink-0 pl-2">
+                  {srv.latencyMs !== null && (
+                    <span className="text-[10px] font-mono text-[#94A3B8]">{srv.latencyMs}ms</span>
+                  )}
+                  {serverPool.getCustomBackupServers().includes(srv.url) && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveServer(srv.url)}
+                      className="text-slate-500 hover:text-red-400"
+                      title="Remove backup server"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <form onSubmit={handleAddServer} className="flex items-center space-x-2">
+            <input
+              type="url"
+              value={newServerUrl}
+              onChange={e => setNewServerUrl(e.target.value)}
+              placeholder="https://backup-server.onrender.com"
+              className="flex-1 bg-[#1A1A20] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-white/30"
+            />
+            <button
+              type="submit"
+              className="px-3 py-1.5 rounded-lg bg-white text-black font-bold text-xs shrink-0 active:scale-95"
+            >
+              Add
+            </button>
+          </form>
         </div>
       </div>
 

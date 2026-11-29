@@ -30,7 +30,45 @@ const defaultState = {
 
 class Database {
   constructor() {
+    this._saveTimer = null;
+    this._isSaving = false;
+    this._pendingSave = false;
+    this._remoteUrl = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '';
+    this._remoteToken = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
+    this._remoteKey = process.env.MELODYX_DB_KEY || 'melodyx:db:v1';
     this.data = this.load();
+    this.loadRemoteOnBoot();
+  }
+
+  async loadRemoteOnBoot() {
+    if (!this._remoteUrl || !this._remoteToken) return;
+    try {
+      const res = await fetch(`${this._remoteUrl.replace(/\/$/, '')}/get/${encodeURIComponent(this._remoteKey)}`, {
+        headers: { Authorization: `Bearer ${this._remoteToken}` }
+      });
+      if (!res.ok) return;
+      const body = await res.json();
+      if (body && body.result) {
+        const parsed = typeof body.result === 'string' ? JSON.parse(body.result) : body.result;
+        if (parsed && typeof parsed === 'object') {
+          this.data = this.normalizeState(parsed);
+          console.log('[DB] Hydrated shared state from remote store.');
+        }
+      }
+    } catch (e) {
+      console.warn('[DB] Remote hydration skipped:', e.message);
+    }
+  }
+
+  normalizeState(parsed) {
+    if (!Array.isArray(parsed.users) || parsed.users.length === 0) parsed.users = [...defaultState.users];
+    if (!Array.isArray(parsed.likes)) parsed.likes = [];
+    if (!Array.isArray(parsed.playlists)) parsed.playlists = [];
+    if (!Array.isArray(parsed.history)) parsed.history = [];
+    if (!Array.isArray(parsed.skips)) parsed.skips = [];
+    if (!Array.isArray(parsed.searches)) parsed.searches = [];
+    if (!parsed.queues || typeof parsed.queues !== 'object') parsed.queues = {};
+    return parsed;
   }
 
   load() {
@@ -38,25 +76,79 @@ class Database {
       if (fs.existsSync(DB_FILE)) {
         const raw = fs.readFileSync(DB_FILE, 'utf-8');
         const parsed = JSON.parse(raw);
-        if (!Array.isArray(parsed.users)) parsed.users = [...defaultState.users];
-        if (!Array.isArray(parsed.likes)) parsed.likes = [];
-        if (!Array.isArray(parsed.playlists)) parsed.playlists = [];
-        if (!Array.isArray(parsed.history)) parsed.history = [];
-        if (!Array.isArray(parsed.skips)) parsed.skips = [];
-        if (!Array.isArray(parsed.searches)) parsed.searches = [];
-        if (!parsed.queues || typeof parsed.queues !== 'object') parsed.queues = {};
-        return parsed;
+        return this.normalizeState(parsed);
       }
     } catch (e) {
       console.error('Error reading db.json, reinitializing clean default:', e.message);
     }
-    this.save(defaultState);
+    this.flushSync(JSON.parse(JSON.stringify(defaultState)));
     return JSON.parse(JSON.stringify(defaultState));
   }
 
   save(dataToSave = this.data) {
+    this.data = dataToSave;
+    // Prune unbounded queue dictionary if needed
+    const queueKeys = Object.keys(this.data.queues || {});
+    if (queueKeys.length > 500) {
+      const sorted = queueKeys.sort((a, b) => {
+        const ta = new Date(this.data.queues[a]?.updatedAt || 0).getTime();
+        const tb = new Date(this.data.queues[b]?.updatedAt || 0).getTime();
+        return tb - ta;
+      });
+      for (const staleKey of sorted.slice(500)) {
+        delete this.data.queues[staleKey];
+      }
+    }
+
+    if (this._saveTimer) return;
+    this._saveTimer = setTimeout(() => {
+      this._saveTimer = null;
+      this.flushAsync().catch(err => {
+        console.error('Error flushing async db:', err.message);
+      });
+    }, 1200);
+  }
+
+  async flushAsync() {
+    if (this._isSaving) {
+      this._pendingSave = true;
+      return;
+    }
+    this._isSaving = true;
     try {
-      fs.writeFileSync(DB_FILE, JSON.stringify(dataToSave, null, 2), 'utf-8');
+      const payload = JSON.stringify(this.data);
+      const tmpFile = `${DB_FILE}.tmp`;
+      await fs.promises.writeFile(tmpFile, payload, 'utf-8');
+      await fs.promises.rename(tmpFile, DB_FILE);
+
+      if (this._remoteUrl && this._remoteToken) {
+        fetch(`${this._remoteUrl.replace(/\/$/, '')}/set/${encodeURIComponent(this._remoteKey)}`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${this._remoteToken}`,
+            'Content-Type': 'text/plain'
+          },
+          body: payload
+        }).catch(() => {});
+      }
+    } catch (e) {
+      console.error('Error saving db.json asynchronously:', e.message);
+    } finally {
+      this._isSaving = false;
+      if (this._pendingSave) {
+        this._pendingSave = false;
+        this.save();
+      }
+    }
+  }
+
+  flushSync(dataToSave = this.data) {
+    if (this._saveTimer) {
+      clearTimeout(this._saveTimer);
+      this._saveTimer = null;
+    }
+    try {
+      fs.writeFileSync(DB_FILE, JSON.stringify(dataToSave), 'utf-8');
     } catch (e) {
       console.error('Error saving db.json:', e.message);
     }

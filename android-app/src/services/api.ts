@@ -2,35 +2,33 @@ import { Track, Album, Artist, Playlist, SearchAllResult, SyncedLyrics } from '.
 import CryptoJS from 'crypto-js';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { useAuthStore } from '../store/useAuthStore';
-
-const ENV_API_HOST = (import.meta as any).env?.VITE_API_URL || 'https://melodyx-zday.onrender.com';
-
-let cachedWorkingHost =
-  typeof localStorage !== 'undefined'
-    ? localStorage.getItem('melodyx_api_host') || ENV_API_HOST
-    : ENV_API_HOST;
+import { serverPool } from './serverPool';
 
 export function setCustomApiHost(host: string) {
-  cachedWorkingHost = host;
-  try {
-    localStorage.setItem('melodyx_api_host', host);
-  } catch (e) { }
+  serverPool.setPrimaryCustomHost(host);
 }
 
 export function getApiHost(): string {
-  if (cachedWorkingHost) return cachedWorkingHost;
-  if (ENV_API_HOST) return ENV_API_HOST;
-  if (typeof window !== 'undefined') {
-    const host = window.location.hostname;
-    if (host && host !== 'localhost' && host !== '127.0.0.1' && !host.includes('capacitor')) {
-      return `http://${host}:5000`;
-    }
-  }
-  return 'https://melodyx-zday.onrender.com';
+  return serverPool.getPrimaryHost();
 }
 
 export async function detectActiveHost(): Promise<string> {
-  return getApiHost();
+  await serverPool.checkAllServersHealth();
+  return serverPool.getPrimaryHost();
+}
+
+function sendBackendMutation(path: string, method: string, bodyObj?: any) {
+  serverPool
+    .fetchWithFailover(
+      path,
+      {
+        method,
+        headers: getAuthHeaders(),
+        ...(bodyObj !== undefined ? { body: JSON.stringify(bodyObj) } : {})
+      },
+      4500
+    )
+    .catch(() => {});
 }
 
 function getAuthHeaders(): Record<string, string> {
@@ -451,10 +449,9 @@ export const api = {
       return cachedHomeFeed;
     }
 
-    const host = getApiHost();
-    // 1. Try backend dynamic home endpoint
+    // 1. Try backend dynamic home endpoint with automatic multi-server failover
     try {
-      const data = await queryUrlSafely(`${host}/api/catalog/home`, 3500, getAuthHeaders());
+      const data = await serverPool.queryJson('/api/catalog/home', 3500, getAuthHeaders());
       if (data && (data.trendingTelugu?.length > 0 || data.trendingHindi?.length > 0)) {
         cachedHomeFeed = data;
         lastHomeFeedFetch = Date.now();
@@ -661,8 +658,7 @@ export const api = {
 
     if (trackMap.size < 3) {
       try {
-        const host = getApiHost();
-        const serverData = await queryUrlSafely(`${host}/api/catalog/search?q=${encodeURIComponent(q)}`, 2500);
+        const serverData = await serverPool.queryJson(`/api/catalog/search?q=${encodeURIComponent(q)}`, 2500);
         for (const st of serverData?.tracks || []) addTrack(st);
         for (const sa of serverData?.albums || []) addAlbum(sa);
       } catch (e) { }
@@ -875,9 +871,8 @@ export const api = {
 
     // Backend fallback
     try {
-      const host = getApiHost();
-      const srv = await queryUrlSafely(
-        `${host}/api/catalog/album/${encodeURIComponent(cleanId)}?title=${encodeURIComponent(titleHint)}`,
+      const srv = await serverPool.queryJson(
+        `/api/catalog/album/${encodeURIComponent(cleanId)}?title=${encodeURIComponent(titleHint)}`,
         3500
       );
       if (srv && srv.title) {
@@ -943,10 +938,9 @@ export const api = {
   },
 
   async getLyrics(track: Track): Promise<SyncedLyrics> {
-    const host = getApiHost();
     try {
-      const data = await queryUrlSafely(
-        `${host}/api/lyrics/${encodeURIComponent(track.id)}?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(
+      const data = await serverPool.queryJson(
+        `/api/lyrics/${encodeURIComponent(track.id)}?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(
           track.artist
         )}`,
         2500
@@ -977,13 +971,16 @@ export const api = {
     } catch (clientErr) { }
 
     try {
-      const host = getApiHost();
-      const res = await fetch(`${host}/api/catalog/import-playlist`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ url: cleanUrl })
-      });
-      if (res.ok) return await res.json();
+      const res = await serverPool.fetchWithFailover(
+        '/api/catalog/import-playlist',
+        {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ url: cleanUrl })
+        },
+        6000
+      );
+      if (res && res.ok) return await res.json();
     } catch (e) { }
 
     throw new Error('Unable to import playlist. Please verify the link is public and try again.');
@@ -1001,43 +998,19 @@ export const api = {
     completionRate?: number;
     skipped?: boolean;
   }) {
-    try {
-      const host = getApiHost();
-      fetch(`${host}/api/recommendations/event`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify(payload)
-      }).catch(() => {});
-    } catch (e) { }
+    sendBackendMutation('/api/recommendations/event', 'POST', payload);
   },
 
   async recordSearchEvent(query: string, meta?: { type?: string; matchedAlbum?: string; matchedArtist?: string; language?: string }) {
-    try {
-      const host = getApiHost();
-      fetch(`${host}/api/library/searches`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ query, ...(meta || {}) })
-      }).catch(() => {});
-    } catch (e) { }
+    sendBackendMutation('/api/library/searches', 'POST', { query, ...(meta || {}) });
   },
 
   async syncLike(track: Track, liked: boolean) {
-    try {
-      const host = getApiHost();
-      if (liked) {
-        fetch(`${host}/api/library/likes`, {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          body: JSON.stringify({ track })
-        }).catch(() => {});
-      } else {
-        fetch(`${host}/api/library/likes/${encodeURIComponent(track.id)}`, {
-          method: 'DELETE',
-          headers: getAuthHeaders()
-        }).catch(() => {});
-      }
-    } catch (e) { }
+    if (liked) {
+      sendBackendMutation('/api/library/likes', 'POST', { track });
+    } else {
+      sendBackendMutation(`/api/library/likes/${encodeURIComponent(track.id)}`, 'DELETE');
+    }
   },
 
   async syncQueue(queueState: {
@@ -1048,20 +1021,12 @@ export const api = {
     shuffle: boolean;
     repeatMode: string;
   }) {
-    try {
-      const host = getApiHost();
-      fetch(`${host}/api/library/queue`, {
-        method: 'PUT',
-        headers: getAuthHeaders(),
-        body: JSON.stringify(queueState)
-      }).catch(() => {});
-    } catch (e) { }
+    sendBackendMutation('/api/library/queue', 'PUT', queueState);
   },
 
   async fetchPersonalizedFeed() {
     try {
-      const host = getApiHost();
-      const data = await queryUrlSafely(`${host}/api/recommendations/personalized`, 3500, getAuthHeaders());
+      const data = await serverPool.queryJson('/api/recommendations/personalized', 3500, getAuthHeaders());
       if (data && (data.madeForYou || data.trendingTelugu)) return data;
     } catch (e) { }
     return null;
@@ -1069,26 +1034,24 @@ export const api = {
 
   async fetchServerPlaylists(): Promise<Playlist[] | null> {
     try {
-      const host = getApiHost();
-      const data = await queryUrlSafely(`${host}/api/library/playlists`, 3000, getAuthHeaders());
+      const data = await serverPool.queryJson('/api/library/playlists', 3000, getAuthHeaders());
       if (Array.isArray(data)) return data;
     } catch (e) { }
     return null;
   },
 
   async loginWithGoogle(payload: { credential?: string; accessToken?: string; googleEmail?: string; displayName?: string; avatarUrl?: string; googleId?: string }) {
-    const host = getApiHost();
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(`${host}/api/auth/google`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal
-      });
-      clearTimeout(timer);
-      if (res.ok) return await res.json();
+      const res = await serverPool.fetchWithFailover(
+        '/api/auth/google',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        },
+        4500
+      );
+      if (res && res.ok) return await res.json();
     } catch (e) { }
 
     if (payload.credential) {
@@ -1158,24 +1121,16 @@ export const api = {
 
   async getCurrentUser(token: string): Promise<any> {
     if (!token) return null;
-    const host = getApiHost();
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(`${host}/api/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: controller.signal
-      });
-      clearTimeout(timer);
-      if (res.ok) return await res.json();
+      const data = await serverPool.queryJson('/api/auth/me', 4500, { Authorization: `Bearer ${token}` });
+      if (data) return data;
     } catch (e) { }
     return null;
   },
 
   async getGoogleConfig() {
     try {
-      const host = getApiHost();
-      const data = await queryUrlSafely(`${host}/api/auth/google-config`, 2000);
+      const data = await serverPool.queryJson('/api/auth/google-config', 2500);
       if (data) return data;
     } catch (e) { }
     return {
@@ -1189,12 +1144,12 @@ export const api = {
 
   async checkForUpdates(currentVersion: string = '2.3.0', currentVersionCode: number = 4) {
     try {
-      const host = getApiHost();
-      const data = await queryUrlSafely(
-        `${host}/api/updates/check?version=${encodeURIComponent(currentVersion)}&versionCode=${currentVersionCode}`,
-        8000
+      const data = await serverPool.queryJson(
+        `/api/updates/check?version=${encodeURIComponent(currentVersion)}&versionCode=${currentVersionCode}`,
+        6000
       );
       if (data) {
+        const host = getApiHost();
         if (data.apkDownloadUrl && data.apkDownloadUrl.startsWith('/')) data.apkDownloadUrl = `${host}${data.apkDownloadUrl}`;
         if (data.downloadUrl && data.downloadUrl.startsWith('/')) data.downloadUrl = `${host}${data.downloadUrl}`;
         return data;
@@ -1246,25 +1201,16 @@ export const playlistStorage = {
       const updated = [playlist, ...current.filter(p => p.id !== playlist.id)];
       localStorage.setItem(getScopedPlaylistKey(), JSON.stringify(updated));
 
-      // Sync to backend cleanly
-      const host = getApiHost();
+      // Sync to backend cleanly via failover pool
       if (exists) {
-        fetch(`${host}/api/library/playlists/${encodeURIComponent(playlist.id)}`, {
-          method: 'PUT',
-          headers: getAuthHeaders(),
-          body: JSON.stringify({
-            title: playlist.title,
-            description: playlist.description,
-            coverUrl: playlist.coverUrl,
-            tracks: playlist.tracks
-          })
-        }).catch(() => {});
+        sendBackendMutation(`/api/library/playlists/${encodeURIComponent(playlist.id)}`, 'PUT', {
+          title: playlist.title,
+          description: playlist.description,
+          coverUrl: playlist.coverUrl,
+          tracks: playlist.tracks
+        });
       } else {
-        fetch(`${host}/api/library/playlists`, {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          body: JSON.stringify(playlist)
-        }).catch(() => {});
+        sendBackendMutation('/api/library/playlists', 'POST', playlist);
       }
       return updated;
     } catch (e) {
@@ -1285,12 +1231,7 @@ export const playlistStorage = {
     });
     try {
       localStorage.setItem(getScopedPlaylistKey(), JSON.stringify(updated));
-      const host = getApiHost();
-      fetch(`${host}/api/library/playlists/${encodeURIComponent(playlistId)}`, {
-        method: 'PUT',
-        headers: getAuthHeaders(),
-        body: JSON.stringify(updates)
-      }).catch(() => {});
+      sendBackendMutation(`/api/library/playlists/${encodeURIComponent(playlistId)}`, 'PUT', updates);
     } catch (e) { }
     return updated;
   },
@@ -1304,11 +1245,10 @@ export const playlistStorage = {
     });
     try {
       localStorage.setItem(getScopedPlaylistKey(), JSON.stringify(updated));
-      const host = getApiHost();
-      fetch(`${host}/api/library/playlists/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(trackId)}`, {
-        method: 'DELETE',
-        headers: getAuthHeaders()
-      }).catch(() => {});
+      sendBackendMutation(
+        `/api/library/playlists/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(trackId)}`,
+        'DELETE'
+      );
     } catch (e) { }
     return updated;
   },
@@ -1328,12 +1268,9 @@ export const playlistStorage = {
     try {
       localStorage.setItem(getScopedPlaylistKey(), JSON.stringify(updated));
       if (orderedIds.length > 0) {
-        const host = getApiHost();
-        fetch(`${host}/api/library/playlists/${encodeURIComponent(playlistId)}/reorder`, {
-          method: 'PUT',
-          headers: getAuthHeaders(),
-          body: JSON.stringify({ trackIds: orderedIds })
-        }).catch(() => {});
+        sendBackendMutation(`/api/library/playlists/${encodeURIComponent(playlistId)}/reorder`, 'PUT', {
+          trackIds: orderedIds
+        });
       }
     } catch (e) { }
     return updated;
@@ -1344,11 +1281,7 @@ export const playlistStorage = {
       const current = this.getPlaylists();
       const updated = current.filter(p => p.id !== id);
       localStorage.setItem(getScopedPlaylistKey(), JSON.stringify(updated));
-      const host = getApiHost();
-      fetch(`${host}/api/library/playlists/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: getAuthHeaders()
-      }).catch(() => {});
+      sendBackendMutation(`/api/library/playlists/${encodeURIComponent(id)}`, 'DELETE');
       return updated;
     } catch (e) {
       return [];
